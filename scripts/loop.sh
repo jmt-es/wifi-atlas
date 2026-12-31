@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 echo "== cargo fmt =="
-cargo fmt --all -- --check
+cargo fmt --package atlas-core --package atlas-radio --package atlas-cli -- --check
 
 echo "== cargo clippy =="
 cargo clippy --workspace --all-targets --all-features -- -D warnings

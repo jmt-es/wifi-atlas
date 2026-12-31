@@ -1,7 +1,7 @@
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
 
-cargo fmt --all -- --check
+cargo fmt --package atlas-core --package atlas-radio --package atlas-cli -- --check
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 cargo clippy --workspace --all-targets --all-features -- -D warnings

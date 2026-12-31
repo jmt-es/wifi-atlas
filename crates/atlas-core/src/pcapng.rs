@@ -10,6 +10,8 @@ pub enum PcapError {
     BadBlock(usize, u32),
     #[error("packet references unknown interface {0}")]
     UnknownInterface(u32),
+    #[error("unrecognized capture format")]
+    UnrecognizedFormat,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -199,89 +201,165 @@ pub struct PcapScan {
 }
 
 /// Scan a pcapng file with monitor-mode 802.11 frames and aggregate beacons.
+fn ingest_payload(
+    scan: &mut PcapScan,
+    payload: &[u8],
+    rssi: Option<i8>,
+    timestamp_units: Option<u64>,
+) {
+    match parse_frame(payload) {
+        Ok(ParsedFrame::Beacon(beacon)) => {
+            scan.parsed_frames += 1;
+            let channel = beacon.channel.unwrap_or(0);
+            let observation = AccessPoint {
+                bssid: beacon.bssid,
+                ssid: beacon.ssid,
+                channel,
+                band: beacon.band,
+                rssi_dbm: rssi.or(beacon.rssi_dbm),
+                security: beacon.security,
+                pmf: beacon.pmf,
+                wps: beacon.wps,
+                capabilities: beacon.capabilities,
+                observations: 1,
+                first_seen_unix: timestamp_units,
+                last_seen_unix: timestamp_units,
+                vendor: None,
+            };
+            if let Some(existing) = scan
+                .networks
+                .iter_mut()
+                .find(|ap| ap.bssid == observation.bssid)
+            {
+                existing.observations += 1;
+                if existing.ssid.is_hidden() && !observation.ssid.is_hidden() {
+                    existing.ssid = observation.ssid;
+                }
+                if existing.channel == 0 && observation.channel != 0 {
+                    existing.channel = observation.channel;
+                    existing.band = observation.band;
+                }
+                if existing.security == Security::Unknown {
+                    existing.security = observation.security;
+                    existing.pmf = observation.pmf;
+                }
+                if observation.wps.enabled {
+                    existing.wps = observation.wps;
+                }
+                existing.capabilities = observation.capabilities;
+                existing.rssi_dbm = match (existing.rssi_dbm, observation.rssi_dbm) {
+                    (Some(old), Some(new)) => Some(old.max(new)),
+                    (None, new) => new,
+                    (old, None) => old,
+                };
+                existing.last_seen_unix = observation.last_seen_unix;
+            } else {
+                scan.networks.push(observation);
+            }
+        }
+        Ok(ParsedFrame::ProbeRequest(_)) => {
+            scan.parsed_frames += 1;
+            scan.probe_requests += 1;
+        }
+        Err(ParseError::NotManagement { .. }) | Err(ParseError::UnsupportedSubtype(_)) => {
+            scan.ignored_frames += 1;
+        }
+        Err(_) => {
+            scan.parse_errors += 1;
+        }
+    }
+}
+
+fn payload_and_rssi(link_type: u16, data: &[u8]) -> Option<(&[u8], Option<i8>)> {
+    match link_type {
+        127 => {
+            let (header_len, info) = parse_radiotap(data)?;
+            let mut payload = &data[header_len..];
+            if info.flags.unwrap_or(0) & 0x10 != 0 && payload.len() >= 4 {
+                payload = &payload[..payload.len() - 4];
+            }
+            Some((payload, info.rssi_dbm))
+        }
+        105 => Some((data, None)),
+        _ => None,
+    }
+}
+
+/// Scan a pcapng file with monitor-mode 802.11 frames and aggregate beacons.
 pub fn scan_pcapng(bytes: &[u8]) -> Result<PcapScan, PcapError> {
     let mut scan = PcapScan::default();
     visit_pcapng(bytes, |packet| {
         scan.packets += 1;
-        let (payload, rssi) = match packet.link_type {
-            127 => {
-                let Some((header_len, info)) = parse_radiotap(packet.data) else {
-                    return Ok(());
-                };
-                let mut payload = &packet.data[header_len..];
-                if info.flags.unwrap_or(0) & 0x10 != 0 && payload.len() >= 4 {
-                    payload = &payload[..payload.len() - 4];
-                }
-                (payload, info.rssi_dbm)
-            }
-            105 => (packet.data, None),
-            _ => return Ok(()),
-        };
-        match parse_frame(payload) {
-            Ok(ParsedFrame::Beacon(beacon)) => {
-                scan.parsed_frames += 1;
-                let channel = beacon.channel.unwrap_or(0);
-                let observation = AccessPoint {
-                    bssid: beacon.bssid,
-                    ssid: beacon.ssid,
-                    channel,
-                    band: beacon.band,
-                    rssi_dbm: rssi.or(beacon.rssi_dbm),
-                    security: beacon.security,
-                    pmf: beacon.pmf,
-                    wps: beacon.wps,
-                    capabilities: beacon.capabilities,
-                    observations: 1,
-                    first_seen_unix: packet.timestamp_units,
-                    last_seen_unix: packet.timestamp_units,
-                    vendor: None,
-                };
-                if let Some(existing) = scan
-                    .networks
-                    .iter_mut()
-                    .find(|ap| ap.bssid == observation.bssid)
-                {
-                    existing.observations += 1;
-                    if existing.ssid.is_hidden() && !observation.ssid.is_hidden() {
-                        existing.ssid = observation.ssid;
-                    }
-                    if existing.channel == 0 && observation.channel != 0 {
-                        existing.channel = observation.channel;
-                        existing.band = observation.band;
-                    }
-                    if existing.security == Security::Unknown {
-                        existing.security = observation.security;
-                        existing.pmf = observation.pmf;
-                    }
-                    if observation.wps.enabled {
-                        existing.wps = observation.wps;
-                    }
-                    existing.capabilities = observation.capabilities;
-                    existing.rssi_dbm = match (existing.rssi_dbm, observation.rssi_dbm) {
-                        (Some(old), Some(new)) => Some(old.max(new)),
-                        (None, new) => new,
-                        (old, None) => old,
-                    };
-                    existing.last_seen_unix = observation.last_seen_unix;
-                } else {
-                    scan.networks.push(observation);
-                }
-            }
-            Ok(ParsedFrame::ProbeRequest(_)) => {
-                scan.parsed_frames += 1;
-                scan.probe_requests += 1;
-            }
-            Err(ParseError::NotManagement { .. }) | Err(ParseError::UnsupportedSubtype(_)) => {
-                scan.ignored_frames += 1;
-            }
-            Err(_) => {
-                scan.parse_errors += 1;
-            }
+        if let Some((payload, rssi)) = payload_and_rssi(packet.link_type, packet.data) {
+            ingest_payload(&mut scan, payload, rssi, packet.timestamp_units);
         }
         Ok(())
     })?;
     scan.networks.sort_by_key(|ap| ap.bssid.to_string());
     Ok(scan)
+}
+
+fn read_u32_endian(bytes: &[u8], offset: usize, big_endian: bool) -> Option<u32> {
+    let chunk = bytes.get(offset..offset + 4)?;
+    Some(if big_endian {
+        u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]])
+    } else {
+        u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]])
+    })
+}
+
+/// Scan a classic libpcap file (link type 105 raw 802.11 or 127 radiotap).
+pub fn scan_pcap(bytes: &[u8]) -> Result<PcapScan, PcapError> {
+    if bytes.len() < 24 {
+        return Err(PcapError::Truncated(0));
+    }
+    let magic = &bytes[0..4];
+    let (big_endian, nanosecond) = match magic {
+        [0xD4, 0xC3, 0xB2, 0xA1] => (false, false),
+        [0xA1, 0xB2, 0xC3, 0xD4] => (true, false),
+        [0x4D, 0x3C, 0xB2, 0xA1] => (false, true),
+        [0xA1, 0xB2, 0x3C, 0x4D] => (true, true),
+        _ => return Err(PcapError::UnrecognizedFormat),
+    };
+    let network = read_u32_endian(bytes, 20, big_endian).unwrap_or(0);
+    let link_type = network as u16;
+    let mut scan = PcapScan::default();
+    let mut offset = 24usize;
+    while offset < bytes.len() {
+        if offset + 16 > bytes.len() {
+            return Err(PcapError::Truncated(offset));
+        }
+        let secs = read_u32_endian(bytes, offset, big_endian).unwrap_or(0) as u64;
+        let subsec = read_u32_endian(bytes, offset + 4, big_endian).unwrap_or(0) as u64;
+        let incl_len = read_u32_endian(bytes, offset + 8, big_endian).unwrap_or(0) as usize;
+        let end = offset
+            .checked_add(16)
+            .and_then(|value| value.checked_add(incl_len))
+            .filter(|value| *value <= bytes.len())
+            .ok_or(PcapError::Truncated(offset))?;
+        let data = &bytes[offset + 16..end];
+        scan.packets += 1;
+        if let Some((payload, rssi)) = payload_and_rssi(link_type, data) {
+            let timestamp = if nanosecond {
+                secs.saturating_mul(1_000_000_000).saturating_add(subsec)
+            } else {
+                secs.saturating_mul(1_000_000).saturating_add(subsec)
+            };
+            ingest_payload(&mut scan, payload, rssi, Some(timestamp));
+        }
+        offset = end;
+    }
+    scan.networks.sort_by_key(|ap| ap.bssid.to_string());
+    Ok(scan)
+}
+
+/// Auto-detect pcapng vs classic pcap and scan the capture.
+pub fn scan_capture(bytes: &[u8]) -> Result<PcapScan, PcapError> {
+    if bytes.starts_with(&[0x0A, 0x0D, 0x0D, 0x0A]) {
+        scan_pcapng(bytes)
+    } else {
+        scan_pcap(bytes)
+    }
 }
 
 #[cfg(test)]
@@ -524,5 +602,55 @@ mod tests {
         assert_eq!(scan.packets, 1);
         assert_eq!(scan.networks.len(), 0);
         assert_eq!(scan.parse_errors, 0);
+    }
+
+    fn classic_pcap(link_type: u32, packets: &[Vec<u8>]) -> Vec<u8> {
+        let mut file = Vec::new();
+        file.extend_from_slice(&[0xD4, 0xC3, 0xB2, 0xA1]); // little-endian microsecond pcap
+        file.extend_from_slice(&2u16.to_le_bytes());
+        file.extend_from_slice(&4u16.to_le_bytes());
+        file.extend_from_slice(&0i32.to_le_bytes());
+        file.extend_from_slice(&0u32.to_le_bytes());
+        file.extend_from_slice(&65535u32.to_le_bytes());
+        file.extend_from_slice(&link_type.to_le_bytes());
+        for packet in packets {
+            file.extend_from_slice(&1u32.to_le_bytes());
+            file.extend_from_slice(&2u32.to_le_bytes());
+            file.extend_from_slice(&(packet.len() as u32).to_le_bytes());
+            file.extend_from_slice(&(packet.len() as u32).to_le_bytes());
+            file.extend_from_slice(packet);
+        }
+        file
+    }
+
+    #[test]
+    fn scans_classic_raw_80211_pcap_and_pcapng_auto_detect() {
+        let file = classic_pcap(105, &[synthetic_beacon()]);
+        let scan = scan_capture(&file).unwrap();
+        assert_eq!(scan.packets, 1);
+        assert_eq!(scan.parsed_frames, 1);
+        assert_eq!(scan.networks.len(), 1);
+        assert_eq!(scan.networks[0].ssid.as_str(), "Huerta");
+        assert_eq!(scan.networks[0].first_seen_unix, Some(1_000_002));
+        assert_eq!(
+            scan_capture(&classic_pcap(105, &[]))
+                .unwrap()
+                .networks
+                .len(),
+            0
+        );
+    }
+
+    #[test]
+    fn classic_pcap_rejects_bad_magic_and_truncation() {
+        let mut bad_magic = vec![0u8; 24];
+        bad_magic[0..4].copy_from_slice(b"nope");
+        assert_eq!(
+            scan_capture(&bad_magic).unwrap_err(),
+            PcapError::UnrecognizedFormat
+        );
+        let mut file = classic_pcap(105, &[synthetic_beacon()]);
+        file.truncate(file.len() - 3);
+        assert!(matches!(scan_pcap(&file), Err(PcapError::Truncated(_))));
     }
 }

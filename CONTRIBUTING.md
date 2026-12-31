@@ -20,7 +20,7 @@ Requirements:
 - Optional: `blood` 0.0.28+ for `bench/blood`
 
 ```sh
-cargo fmt --all -- --check
+cargo fmt --package atlas-core --package atlas-radio --package atlas-cli -- --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 cargo build --workspace --release

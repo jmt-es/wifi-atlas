@@ -40,7 +40,11 @@ The same Cargo steps run in `.github/workflows/ci.yml` on:
 
 ## Real-capture validation
 
-`atlas parse-pcap <capture.pcapng> --authorized --scope ...` was validated against three real monitor-mode captures from earlier authorized audits: 39 unique networks / 262,901 packets (0 parse errors), 81 networks / 236,510 packets (1 parse error) and 34 networks / 159,213 packets (0 parse errors). See [`VALIDATION.md`](VALIDATION.md) for the corpus summary and the offline Huerta PSK check (9/9 handshakes recovered).
+`atlas parse-pcap <capture.pcapng> --authorized --scope ...` was validated against three real monitor-mode captures from earlier authorized audits: 39 unique networks / 262,901 packets (0 parse errors), 81 networks / 236,510 packets (1 parse error) and 34 networks / 159,213 packets (0 parse errors). It also parses classic pcap (linktype 105/127) produced by the live auto flow. See [`VALIDATION.md`](VALIDATION.md) for the corpus summary and the offline Huerta PSK check (9/9 handshakes recovered).
+
+## Live hardware validation
+
+`atlas auto` was run directly on macOS with the TP-Link Archer T3U (RTL8812BU), no Kali VM: driver init + monitor mode + 25 APs in a 10 s scan + 31,885-frame pcap capture + PMKID + WPS + deauth + report. See [`AUTO-VALIDATION.md`](AUTO-VALIDATION.md).
 
 ## Efficiency loop (Rust vs Blood)
 

@@ -5,6 +5,7 @@ members = [
     "crates/atlas-radio",
     "crates/atlas-cli",
 ]
+exclude = ["vendor/wifikit"]
 
 [workspace.package]
 version = "0.1.0"
@@ -21,6 +22,7 @@ clap = { version = "4.5", features = ["derive", "env"] }
 thiserror = "2.0"
 atlas-core = { path = "crates/atlas-core" }
 atlas-radio = { path = "crates/atlas-radio" }
+wifikit = { path = "vendor/wifikit" }
 
 [profile.release]
 lto = "thin"

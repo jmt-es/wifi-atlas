@@ -156,3 +156,13 @@ fn parse_pcap_rejects_missing_file() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("error"));
 }
+
+#[test]
+fn auto_requires_authorization_before_touching_usb() {
+    let output = Command::new(atlas_bin())
+        .args(["auto", "--scope", "test auto"])
+        .output()
+        .expect("run atlas auto");
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("authorization"));
+}

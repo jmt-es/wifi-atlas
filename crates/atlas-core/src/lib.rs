@@ -17,8 +17,8 @@ pub use parser::{
     parse_frame, parse_ies, Ie, ParseError, ParsedBeacon, ParsedFrame, ParsedProbeRequest,
 };
 pub use pcapng::{
-    ieee80211_payload, parse_radiotap, scan_pcapng, visit_pcapng, PcapError, PcapScan,
-    PcapngPacket, RadiotapInfo,
+    ieee80211_payload, parse_radiotap, scan_capture, scan_pcap, scan_pcapng, visit_pcapng,
+    PcapError, PcapScan, PcapngPacket, RadiotapInfo,
 };
 pub use report::{
     analyze, build_report, summarize, AuditReport, ReportSummary, RiskFinding, Severity,

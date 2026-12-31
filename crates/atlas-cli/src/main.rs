@@ -1,5 +1,7 @@
+mod auto;
+
 use atlas_core::{
-    build_report, parse_gga, scan_pcapng, Authorization, AuthorizationBasis, AUTHORIZED_USE_BANNER,
+    build_report, parse_gga, scan_capture, Authorization, AuthorizationBasis, AUTHORIZED_USE_BANNER,
 };
 use atlas_radio::{current_platform, discover_native_adapters, RadioBackend, SimulatedRadio};
 use clap::{Args, Parser, Subcommand};
@@ -28,6 +30,8 @@ enum Commands {
     Platform,
     /// Parse an authorized pcapng monitor capture offline and summarize its beacons
     ParsePcap(ParsePcapArgs),
+    /// Full native auto flow: USB adapter -> monitor scan -> capture -> attacks -> export -> report
+    Auto(AutoArgs),
 }
 
 #[derive(Args, Debug)]
@@ -63,6 +67,49 @@ struct ParsePcapArgs {
     /// Path to a pcapng capture with radiotap/IEEE 802.11 monitor frames
     #[arg(value_name = "PCAPNG")]
     input: PathBuf,
+}
+
+#[derive(Args, Debug)]
+struct AutoArgs {
+    /// Declare that every audited network is owned by you or covered by written permission
+    #[arg(long)]
+    authorized: bool,
+    /// Authorization scope embedded in the generated report
+    #[arg(long, default_value = "my authorized networks")]
+    scope: String,
+    /// Mark the scope as covered by explicit written permission
+    #[arg(long)]
+    written_permission: bool,
+    /// Directory for capture.pcap, reports and exports
+    #[arg(long, default_value = "runs/auto")]
+    output: PathBuf,
+    /// Seconds to scan 2.4/5 GHz channels
+    #[arg(long, default_value_t = 12)]
+    scan_seconds: u64,
+    /// Dwell time in ms per channel
+    #[arg(long, default_value_t = 250)]
+    dwell_ms: u64,
+    /// Restrict active attacks to this SSID or BSSID (all eligible if omitted)
+    #[arg(long)]
+    target: Option<String>,
+    /// Per-phase timeout in seconds for PMKID
+    #[arg(long, default_value_t = 20)]
+    pmkid_timeout_secs: u64,
+    /// Per-phase timeout in seconds for WPS
+    #[arg(long, default_value_t = 20)]
+    wps_timeout_secs: u64,
+    /// Duration in seconds for the deauth phase
+    #[arg(long, default_value_t = 1)]
+    deauth_seconds: u64,
+    /// Skip the PMKID phase
+    #[arg(long)]
+    skip_pmkid: bool,
+    /// Skip the WPS phase
+    #[arg(long)]
+    skip_wps: bool,
+    /// Skip the deauth phase
+    #[arg(long)]
+    skip_deauth: bool,
 }
 
 fn main() {
@@ -106,7 +153,26 @@ fn run(cli: Cli) -> Result<(), Box<dyn Error>> {
             Ok(())
         }
         Commands::ParsePcap(args) => run_parse_pcap(args),
+        Commands::Auto(args) => run_auto(args),
     }
+}
+
+fn run_auto(args: AutoArgs) -> Result<(), Box<dyn Error>> {
+    auto::run(auto::AutoOptions {
+        authorized: args.authorized,
+        scope: args.scope,
+        written_permission: args.written_permission,
+        output: args.output,
+        scan_seconds: args.scan_seconds,
+        dwell_ms: args.dwell_ms,
+        target: args.target,
+        pmkid_timeout_secs: args.pmkid_timeout_secs,
+        wps_timeout_secs: args.wps_timeout_secs,
+        deauth_seconds: args.deauth_seconds,
+        skip_pmkid: args.skip_pmkid,
+        skip_wps: args.skip_wps,
+        skip_deauth: args.skip_deauth,
+    })
 }
 
 fn authorization_from_args(
@@ -127,7 +193,7 @@ fn run_parse_pcap(args: ParsePcapArgs) -> Result<(), Box<dyn Error>> {
         authorization_from_args(args.scope, args.written_permission, args.authorized);
     authorization.assert_authorized()?;
     let bytes = fs::read(&args.input)?;
-    let scan = scan_pcapng(&bytes)?;
+    let scan = scan_capture(&bytes)?;
     println!(
         "Packets: {} | parsed management: {} | probe requests: {} | ignored frames: {} | parse errors: {} | unique networks: {}",
         scan.packets,

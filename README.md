@@ -12,13 +12,15 @@ Read the full mission in [`MISSION.md`](MISSION.md).
 
 - [x] Repository, mission, architecture and migration inventory
 - [x] Rust workspace: core model, 802.11 beacon parser, NMEA GPS parser, report generator, simulated radio and CLI demo
-- [x] Offline pcapng/radiotap reader with FCS stripping, RSSI and real-capture validation
+- [x] Offline pcapng/radiotap + classic pcap reader with FCS stripping, RSSI and real-capture validation
+- [x] Native USB RTL8812BU/T3U monitor mode + live scan/capture on macOS (vendored wifikit driver, no VM)
+- [x] `atlas auto`: scan + pcap capture + PMKID + WPS + deauth + export + report in one command
 - [x] Cross-platform CI workflow and local test loop
 - [x] Blood 0.0.28 installed and a first language-efficiency benchmark track
-- [ ] Native USB monitor-mode backend for RTL8812BU/T3U on macOS/Windows/Linux
-- [ ] Live capture, channel scheduler and pcapng writer
-- [ ] Active audits (PMKID/EAPOL, WPS Pixie Dust, PMF-aware techniques, evil twin)
-- [ ] Hashcat integration and PSK verification
+- [ ] Windows/Linux native USB backend validation
+- [ ] pcapng writer, 6 GHz live scan, and more chipset coverage
+- [ ] Remaining active audits (evil twin, enterprise/EAP, KRACK/FragAttacks, WPA3 SAE) in the auto orchestrator
+- [ ] Hashcat/Metal-crack orchestration and PSK verification in `auto`
 - [ ] Full migration of the remaining tools and hardware-in-the-loop test rig
 
 See [`docs/ROADMAP.md`](docs/ROADMAP.md) and [`docs/MIGRATION.md`](docs/MIGRATION.md).
