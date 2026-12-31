@@ -9,6 +9,7 @@ pub mod model;
 pub mod parser;
 pub mod pcapng;
 pub mod report;
+pub mod router_keys;
 
 pub use auth::{Authorization, AuthorizationBasis, AuthorizationError};
 pub use gps::{parse_gga, GpsError, GpsFix};
@@ -23,6 +24,7 @@ pub use pcapng::{
 pub use report::{
     analyze, build_report, summarize, AuditReport, ReportSummary, RiskFinding, Severity,
 };
+pub use router_keys::ssid_key_candidates;
 
 pub const AUTHORIZED_USE_BANNER: &str =
     "WiFi Atlas — AUTHORIZED USE ONLY: audit networks you own or have written permission to test.";

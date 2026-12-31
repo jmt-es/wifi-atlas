@@ -1,4 +1,5 @@
 mod auto;
+mod hunt;
 
 use atlas_core::{
     build_report, parse_gga, scan_capture, Authorization, AuthorizationBasis, AUTHORIZED_USE_BANNER,
@@ -32,6 +33,8 @@ enum Commands {
     ParsePcap(ParsePcapArgs),
     /// Full native auto flow: USB adapter -> monitor scan -> capture -> attacks -> export -> report
     Auto(AutoArgs),
+    /// Persistent directed attack loop until a PSK is recovered (default: until success)
+    Hunt(HuntArgs),
 }
 
 #[derive(Args, Debug)]
@@ -112,6 +115,55 @@ struct AutoArgs {
     skip_deauth: bool,
 }
 
+#[derive(Args, Debug)]
+struct HuntArgs {
+    /// Declare that every audited network is owned by you or covered by written permission
+    #[arg(long)]
+    authorized: bool,
+    /// Authorization scope embedded in the generated report / log
+    #[arg(long, default_value = "my authorized networks")]
+    scope: String,
+    /// Mark the scope as covered by explicit written permission
+    #[arg(long)]
+    written_permission: bool,
+    /// Directory for hunt logs, captures, candidate lists and FOUND.txt
+    #[arg(long, default_value = "runs/hunt")]
+    output: PathBuf,
+    /// Initial scan warm-up seconds before the first attack round
+    #[arg(long, default_value_t = 8)]
+    scan_seconds: u64,
+    /// Dwell time in ms per channel
+    #[arg(long, default_value_t = 250)]
+    dwell_ms: u64,
+    /// Restrict attacks to this SSID or BSSID (all visible if omitted)
+    #[arg(long)]
+    target: Option<String>,
+    /// Number of rounds (0 = infinite until a key is found)
+    #[arg(long, default_value_t = 0)]
+    max_rounds: u64,
+    /// Timeout per PMKID phase in seconds
+    #[arg(long, default_value_t = 35)]
+    pmkid_timeout_secs: u64,
+    /// Timeout per WPS phase in seconds
+    #[arg(long, default_value_t = 35)]
+    wps_timeout_secs: u64,
+    /// Duration of each per-target deauth burst in seconds
+    #[arg(long, default_value_t = 1)]
+    deauth_seconds: u64,
+    #[arg(long)]
+    skip_pmkid: bool,
+    #[arg(long)]
+    skip_wps: bool,
+    #[arg(long)]
+    skip_deauth: bool,
+    /// Dictionary wordlist; one is rotated per round (repeatable)
+    #[arg(long = "wordlist")]
+    wordlists: Vec<PathBuf>,
+    /// Existing hc22000 file(s) to include in every crack pass (repeatable)
+    #[arg(long = "include-hashes")]
+    include_hashes: Vec<PathBuf>,
+}
+
 fn main() {
     let cli = Cli::parse();
     println!("{AUTHORIZED_USE_BANNER}");
@@ -154,7 +206,29 @@ fn run(cli: Cli) -> Result<(), Box<dyn Error>> {
         }
         Commands::ParsePcap(args) => run_parse_pcap(args),
         Commands::Auto(args) => run_auto(args),
+        Commands::Hunt(args) => run_hunt(args),
     }
+}
+
+fn run_hunt(args: HuntArgs) -> Result<(), Box<dyn Error>> {
+    hunt::run(hunt::HuntOptions {
+        authorized: args.authorized,
+        scope: args.scope,
+        written_permission: args.written_permission,
+        output: args.output,
+        scan_seconds: args.scan_seconds,
+        dwell_ms: args.dwell_ms,
+        target: args.target,
+        max_rounds: args.max_rounds,
+        pmkid_timeout_secs: args.pmkid_timeout_secs,
+        wps_timeout_secs: args.wps_timeout_secs,
+        deauth_seconds: args.deauth_seconds,
+        skip_pmkid: args.skip_pmkid,
+        skip_wps: args.skip_wps,
+        skip_deauth: args.skip_deauth,
+        wordlists: args.wordlists,
+        include_hashes: args.include_hashes,
+    })
 }
 
 fn run_auto(args: AutoArgs) -> Result<(), Box<dyn Error>> {

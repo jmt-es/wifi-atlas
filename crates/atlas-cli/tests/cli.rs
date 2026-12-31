@@ -166,3 +166,13 @@ fn auto_requires_authorization_before_touching_usb() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("authorization"));
 }
+
+#[test]
+fn hunt_requires_authorization_before_touching_usb() {
+    let output = Command::new(atlas_bin())
+        .args(["hunt", "--scope", "test hunt"])
+        .output()
+        .expect("run atlas hunt");
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("authorization"));
+}
