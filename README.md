@@ -1,0 +1,68 @@
+# WiFi Atlas
+
+**One open-source Wi-Fi auditing workbench for macOS, Windows and Linux. Rust-first, USB-adapter-native, authorized-use-only.**
+
+> **AUTHORIZED USE ONLY.** Audit only networks you own or have explicit written permission to test. Every operational command requires `--authorized`; the tool cannot verify your permission.
+
+WiFi Atlas is an early-stage project unifying the best ideas from `AngryOxide`, `hcxdumptool`/`hcxtools`, `reaver`/`pixiewps`, `wifikit`, `Kismet`, `Airgeddon`, `EAPHammer`/`hostapd-mana` and `hashcat` into one cross-platform Rust workbench.
+
+Read the full mission in [`MISSION.md`](MISSION.md).
+
+## Current status (pre-alpha)
+
+- [x] Repository, mission, architecture and migration inventory
+- [x] Rust workspace: core model, 802.11 beacon parser, NMEA GPS parser, report generator, simulated radio and CLI demo
+- [x] Cross-platform CI workflow and local test loop
+- [x] Blood 0.0.28 installed and a first language-efficiency benchmark track
+- [ ] Native USB monitor-mode backend for RTL8812BU/T3U on macOS/Windows/Linux
+- [ ] Live capture, channel scheduler and pcapng writer
+- [ ] Active audits (PMKID/EAPOL, WPS Pixie Dust, PMF-aware techniques, evil twin)
+- [ ] Hashcat integration and PSK verification
+- [ ] Full migration of the remaining tools and hardware-in-the-loop test rig
+
+See [`docs/ROADMAP.md`](docs/ROADMAP.md) and [`docs/MIGRATION.md`](docs/MIGRATION.md).
+
+## Quick start
+
+Requires Rust 1.85+ (tested with 1.96).
+
+```sh
+cargo build --release
+cargo test --workspace
+cargo run -p atlas-cli -- --help
+cargo run -p atlas-cli -- demo --authorized --scope "Mi red" --output runs/demo
+```
+
+The demo uses the simulated radio and synthetic GPS; no hardware or privileges are required. `--authorized` is mandatory and the CLI prints the authorized-use banner.
+
+Run the full local quality loop:
+
+```sh
+./scripts/loop.sh
+```
+
+## Platform target
+
+| Platform | Status |
+|---|---|
+| macOS 15+ (Apple Silicon) | Development host; native USB monitor backend planned |
+| Linux (x64/arm64) | Primary lab backend for early capture |
+| Windows 10/11 x64 | CI build target; native USB backend planned |
+
+## Language track
+
+Rust is the production language. Blood 0.0.28 is installed as a benchmark candidate and tracked in [`docs/LANGUAGE-EVALUATION.md`](docs/LANGUAGE-EVALUATION.md) and `bench/blood/`.
+
+## Documentation
+
+- [`MISSION.md`](MISSION.md) — why this exists and what 1.0 means
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — modules, boundaries and data flow
+- [`docs/MIGRATION.md`](docs/MIGRATION.md) — tool-by-tool feature migration inventory
+- [`docs/ROADMAP.md`](docs/ROADMAP.md) — phased plan
+- [`docs/TESTING.md`](docs/TESTING.md) — CI matrix, fixtures, fuzzing, hardware loop
+- [`docs/LANGUAGE-EVALUATION.md`](docs/LANGUAGE-EVALUATION.md) — Rust vs Blood benchmark plan
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to contribute
+
+## License
+
+Licensed under either of Apache License, Version 2.0 or MIT license at your option. See [`LICENSE-APACHE`](LICENSE-APACHE) and [`LICENSE-MIT`](LICENSE-MIT).

@@ -1,0 +1,18 @@
+[package]
+name = "atlas-core"
+description = "Hardware-independent Wi-Fi audit model, 802.11/NMEA parsers and reports"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[[bin]]
+name = "atlas-bench"
+path = "src/bin/bench.rs"

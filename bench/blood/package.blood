@@ -1,0 +1,5 @@
+Package {
+    name: "atlas_blood_bench"
+    version: "0.1.0"
+    entry: "atlas_blood_bench.main"
+}

@@ -1,0 +1,57 @@
+namespace atlas_blood_bench
+
+// Same tiny IE-scan kernel as bench/rust/ie_bench.rs for the Rust-vs-Blood track.
+fn ie_sum(data: [u8]) -> u64 {
+    let i: u64 = 0
+    let sum: u64 = 0
+    while i + 2 <= data.len() {
+        let id: u64 = data[i].to_u64()
+        let len: u64 = data[i + 1].to_u64()
+        if i + 2 + len > data.len() {
+            break
+        }
+        sum += id * 31 + len
+        i += 2 + len
+    }
+    sum
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let raw = if args.len() > 0 { args[0] } else { "200000" }
+    let iterations: u64 = std.num.parse_u64(raw) ?? 200000
+    let data: [u8] = [
+        0, 7, 72, 117, 101, 114, 116, 97, 33,
+        3, 1, 6,
+        48, 24,
+        1, 0,
+        0, 15, 172, 4,
+        1, 0,
+        0, 15, 172, 4,
+        1, 0,
+        0, 15, 172, 2,
+        0, 0,
+        0, 0
+    ]
+    let warmup = iterations / 10
+    let acc: u64 = 0
+    let w: u64 = 0
+    while w < warmup {
+        acc += ie_sum(data)
+        w += 1
+    }
+    let timer = std.time.Timer.start()
+    let i: u64 = 0
+    while i < iterations {
+        acc += ie_sum(data)
+        i += 1
+    }
+    let elapsed = timer.elapsed_ns()
+    let msg = "atlas-bench blood ie_sum: iterations=${iterations} elapsed_ns=${elapsed} acc=${acc}\n"
+    std.sys.Stdio.write_out(msg)?
+}
+
+test "ie_sum walks TLVs" {
+    let data: [u8] = [3, 1, 6, 0, 2, 65, 66]
+    assert ie_sum(data) == 96
+}

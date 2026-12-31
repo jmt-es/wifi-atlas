@@ -1,0 +1,19 @@
+[package]
+name = "atlas-cli"
+description = "WiFi Atlas command-line interface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "atlas"
+path = "src/main.rs"
+
+[dependencies]
+atlas-core.workspace = true
+atlas-radio.workspace = true
+clap.workspace = true
+serde_json.workspace = true
