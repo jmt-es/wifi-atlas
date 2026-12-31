@@ -474,4 +474,120 @@ mod tests {
             Err(ParseError::MalformedIe { .. })
         ));
     }
+
+    fn wpa_vendor_ie(akms: &[u8]) -> Vec<u8> {
+        let mut body = Vec::new();
+        body.extend_from_slice(&[0x00, 0x50, 0xF2, 0x01]);
+        body.extend_from_slice(&[1, 0]);
+        body.extend_from_slice(&[0x00, 0x0F, 0xAC, 0x02]); // TKIP
+        body.extend_from_slice(&[1, 0]);
+        body.extend_from_slice(&[0x00, 0x0F, 0xAC, 0x02]);
+        body.extend_from_slice(&(akms.len() as u16).to_le_bytes());
+        for akm in akms {
+            body.extend_from_slice(&[0x00, 0x0F, 0xAC, *akm]);
+        }
+        ie(221, &body)
+    }
+
+    #[test]
+    fn parses_wpa1_vendor_ie() {
+        let frame = build_beacon(b"OldWPA", 1, true, &[wpa_vendor_ie(&[2])]);
+        let ParsedFrame::Beacon(parsed) = parse_frame(&frame).unwrap() else {
+            panic!("expected beacon");
+        };
+        assert_eq!(parsed.security, Security::Wpa);
+        assert_eq!(parsed.pmf, PmfState::Disabled);
+    }
+
+    #[test]
+    fn privacy_without_rsn_is_wep() {
+        let frame = build_beacon(b"OldWEP", 11, true, &[]);
+        let ParsedFrame::Beacon(parsed) = parse_frame(&frame).unwrap() else {
+            panic!("expected beacon");
+        };
+        assert_eq!(parsed.security, Security::Wep);
+        assert_eq!(parsed.pmf, PmfState::Unknown);
+        assert_eq!(parsed.band, Band::Ghz24);
+    }
+
+    #[test]
+    fn parses_wpa3_sae_enterprise_and_pmf_capable() {
+        let sae = build_beacon(b"WPA3Only", 44, true, &[rsn_ie(&[8], 0x00C0)]);
+        let ParsedFrame::Beacon(sae) = parse_frame(&sae).unwrap() else {
+            panic!("expected beacon");
+        };
+        assert_eq!(sae.security, Security::Wpa3);
+        assert_eq!(sae.pmf, PmfState::Required);
+
+        let enterprise = build_beacon(b"Corp", 44, true, &[rsn_ie(&[1], 0x0000)]);
+        let ParsedFrame::Beacon(enterprise) = parse_frame(&enterprise).unwrap() else {
+            panic!("expected beacon");
+        };
+        assert_eq!(enterprise.security, Security::Enterprise);
+
+        let capable = build_beacon(b"Capable", 6, true, &[rsn_ie(&[2], 0x0040)]);
+        let ParsedFrame::Beacon(capable) = parse_frame(&capable).unwrap() else {
+            panic!("expected beacon");
+        };
+        assert_eq!(capable.pmf, PmfState::Capable);
+    }
+
+    #[test]
+    fn parses_probe_response_subtype_five() {
+        let mut frame = build_beacon(b"ProbeResp", 6, false, &[]);
+        frame[0] = 0x50; // probe response subtype 5
+        let ParsedFrame::Beacon(parsed) = parse_frame(&frame).unwrap() else {
+            panic!("expected beacon/probe response");
+        };
+        assert_eq!(parsed.ssid.as_str(), "ProbeResp");
+    }
+
+    #[test]
+    fn rejects_truncated_or_inconsistent_rsn() {
+        let short = build_beacon(b"BadRSN", 6, true, &[ie(48, &[1, 0, 0, 0])]);
+        assert!(matches!(
+            parse_frame(&short),
+            Err(ParseError::MalformedRsn(_))
+        ));
+
+        let mut body = vec![1, 0];
+        body.extend_from_slice(&[0x00, 0x0F, 0xAC, 0x04]);
+        body.extend_from_slice(&[0, 0]); // zero pairwise
+        body.extend_from_slice(&[1, 0]); // claims one AKM
+        body.extend_from_slice(&[0x00, 0x0F]); // truncated AKM
+        let bad = build_beacon(b"BadAKM", 6, true, &[ie(48, &body)]);
+        assert!(matches!(
+            parse_frame(&bad),
+            Err(ParseError::MalformedRsn(_))
+        ));
+    }
+
+    #[test]
+    fn wps_configured_flag_is_parsed() {
+        let mut wps = Vec::new();
+        wps.extend_from_slice(&[0x00, 0x50, 0xF2, 4]);
+        wps.extend_from_slice(&[0x10, 0x44, 0x00, 0x01, 0x02]);
+        let frame = build_beacon(b"Configured", 6, true, &[ie(221, &wps)]);
+        let ParsedFrame::Beacon(parsed) = parse_frame(&frame).unwrap() else {
+            panic!("expected beacon");
+        };
+        assert_eq!(parsed.wps.configured, Some(true));
+    }
+
+    #[test]
+    fn arbitrary_bytes_never_panic_the_frame_parser() {
+        let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+        for len in 0..=160usize {
+            for _ in 0..6 {
+                let mut bytes = vec![0u8; len];
+                for byte in &mut bytes {
+                    state ^= state << 13;
+                    state ^= state >> 7;
+                    state ^= state << 17;
+                    *byte = (state & 0xFF) as u8;
+                }
+                let _ = parse_frame(&bytes);
+            }
+        }
+    }
 }

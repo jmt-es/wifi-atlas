@@ -61,6 +61,8 @@ Rust is the production language. Blood 0.0.28 is installed as a benchmark candid
 - [`docs/MIGRATION.md`](docs/MIGRATION.md) — tool-by-tool feature migration inventory
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) — phased plan
 - [`docs/TESTING.md`](docs/TESTING.md) — CI matrix, fixtures, fuzzing, hardware loop
+- [`docs/VALIDATION.md`](docs/VALIDATION.md) — real-capture validation and PSK check
+- [`bench/CAPTURE-COMPARISON.md`](bench/CAPTURE-COMPARISON.md) — offline capture speed/memory vs tshark and hcxpcapngtool
 - [`docs/LANGUAGE-EVALUATION.md`](docs/LANGUAGE-EVALUATION.md) — Rust vs Blood benchmark plan
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to contribute
 

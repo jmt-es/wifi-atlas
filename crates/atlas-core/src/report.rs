@@ -362,4 +362,38 @@ mod tests {
         .unwrap();
         assert!(report.to_markdown().contains("A\\|B"));
     }
+
+    #[test]
+    fn flags_wep_legacy_wpa_and_hidden_ssid() {
+        let mut hidden = ap("", Security::Wpa, PmfState::Disabled, false);
+        hidden.bssid = MacAddr::new([0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF]);
+        let networks = vec![
+            ap("OldWEP", Security::Wep, PmfState::Unknown, false),
+            hidden,
+        ];
+        let report = build_report(vec![], vec![], Authorization::owned("lab"), 0).unwrap();
+        let findings = analyze(&networks);
+        assert!(findings.iter().any(|f| f.code == "wep"));
+        assert!(findings.iter().any(|f| f.code == "legacy-wpa"));
+        assert!(findings.iter().any(|f| f.code == "hidden-ssid"));
+        assert!(report.to_markdown().contains("No findings"));
+    }
+
+    #[test]
+    fn report_json_uses_mac_string_and_round_trips() {
+        let report = build_report(
+            vec![ap("Huerta", Security::Wpa2, PmfState::Disabled, false)],
+            vec![],
+            Authorization::owned("lab"),
+            42,
+        )
+        .unwrap();
+        let json = report.to_json_pretty().unwrap();
+        assert!(json.contains("\"bssid\": \"10:20:30:40:50:60\""));
+        assert!(json.contains("\"findings_low\": 1"));
+        let decoded: AuditReport = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded.schema_version, 1);
+        assert_eq!(decoded.summary.networks, 1);
+        assert_eq!(decoded.networks[0].bssid.to_string(), "10:20:30:40:50:60");
+    }
 }

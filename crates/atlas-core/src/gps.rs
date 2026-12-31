@@ -145,4 +145,49 @@ mod tests {
         let sentence = with_checksum(body);
         assert_eq!(parse_gga(&sentence), Err(GpsError::UnsupportedSentence));
     }
+
+    #[test]
+    fn parses_no_fix_with_empty_optional_fields() {
+        let body = "GNGGA,000001,4807.038,N,01131.000,E,0,,,,M,,M,,";
+        let fix = parse_gga(&with_checksum(body)).unwrap();
+        assert_eq!(fix.quality, 0);
+        assert_eq!(fix.satellites, None);
+        assert_eq!(fix.hdop, None);
+        assert_eq!(fix.altitude_m, None);
+    }
+
+    #[test]
+    fn rejects_bad_minutes_and_hemisphere() {
+        let bad_minutes =
+            with_checksum("GPGGA,120000,4860.000,N,01131.000,E,1,08,0.9,10.0,M,0.0,M,,");
+        assert!(matches!(
+            parse_gga(&bad_minutes),
+            Err(GpsError::MalformedCoordinate(_))
+        ));
+        let bad_hemisphere =
+            with_checksum("GPGGA,120000,4807.038,N,01131.000,N,1,08,0.9,10.0,M,0.0,M,,");
+        assert!(matches!(
+            parse_gga(&bad_hemisphere),
+            Err(GpsError::MalformedCoordinate(_))
+        ));
+        let negative_lat =
+            with_checksum("GPGGA,120000,3352.500,S,07038.500,W,1,08,0.9,10.0,M,0.0,M,,");
+        let fix = parse_gga(&negative_lat).unwrap();
+        assert!(fix.latitude_deg < 0.0 && fix.longitude_deg < 0.0);
+    }
+
+    #[test]
+    fn rejects_malformed_sentences_and_fields() {
+        assert_eq!(parse_gga("GPGGA,1"), Err(GpsError::InvalidSyntax));
+        assert_eq!(
+            parse_gga("$GPGGA,120000,4807.038,N,01131.000,E,1,08,0.9,10.0,M,0.0,M,,"),
+            Err(GpsError::InvalidSyntax)
+        );
+        assert_eq!(
+            parse_gga(&with_checksum("GPGGA,120000")),
+            Err(GpsError::MissingField)
+        );
+        let missing_time = with_checksum("GPGGA,,4807.038,N,01131.000,E,1,08,0.9,10.0,M,0.0,M,,");
+        assert_eq!(parse_gga(&missing_time), Err(GpsError::MissingField));
+    }
 }

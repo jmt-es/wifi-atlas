@@ -82,5 +82,18 @@ mod tests {
         assert!(!platform.internal_wifi_monitor_mode);
         assert!(platform.simulation_available);
         assert!(!platform.native_usb_capture);
+        assert_eq!(platform.os, std::env::consts::OS);
+    }
+
+    #[test]
+    fn native_discovery_does_not_claim_adapters_on_non_linux() {
+        let adapters = discover_native_adapters();
+        #[cfg(not(target_os = "linux"))]
+        assert!(adapters.is_empty());
+        #[cfg(target_os = "linux")]
+        for adapter in adapters {
+            assert!(!adapter.id.is_empty());
+            assert_eq!(adapter.backend, "linux-sysfs");
+        }
     }
 }

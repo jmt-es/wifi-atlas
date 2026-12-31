@@ -26,3 +26,7 @@ The user-provided Huerta PSK was tested offline against `huerta.hc22000` with `h
 - Against the combined `ao.hc22000` (12 hashes: Huerta + 2 hidden networks), **9/12 recovered**: the hidden `zEQQiEQJz9UE0Ilo` and Tapo Hub networks use different keys.
 
 This confirms the captures and the authorized network key are consistent; the PSK itself is intentionally not written here or committed.
+
+## Efficiency comparison against original tools
+
+See [`../bench/CAPTURE-COMPARISON.md`](../bench/CAPTURE-COMPARISON.md): on the three captures above, `atlas` parsed in **0.026–0.035 s** vs **2.08–2.62 s** for `tshark` and **0.32–0.47 s** for `hcxpcapngtool`, while matching `tshark`'s unique network counts (39/81/34). Caveats and memory numbers (atlas ~44 MB vs tshark ~163 MB vs hcxpcapngtool ~6 MB) are documented there.

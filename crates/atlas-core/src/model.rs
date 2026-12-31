@@ -273,5 +273,29 @@ mod tests {
         assert_eq!(Band::from_frequency_mhz(100), Band::Unknown);
         assert_eq!(Band::from_channel(6), Band::Ghz24);
         assert_eq!(Band::from_channel(48), Band::Ghz5);
+        assert_eq!(Band::from_channel(233), Band::Unknown);
+        assert_eq!(Band::Ghz6.label(), "6 GHz");
+    }
+
+    #[test]
+    fn mac_edge_cases_and_json_round_trip() {
+        assert!(MacAddr::parse("00:00:00:00:00:00").unwrap().is_zero());
+        assert!(!MacAddr::parse("FF:FF:FF:FF:FF:FF").unwrap().is_unicast());
+        assert!(MacAddr::parse("1:2:3:4:5:6").is_err());
+        assert!(MacAddr::parse("GG:00:00:00:00:00").is_err());
+        let mac = MacAddr::parse("2a:16:9d:fc:52:94").unwrap();
+        let json = serde_json::to_string(&mac).unwrap();
+        assert_eq!(json, "\"2A:16:9D:FC:52:94\"");
+        let round: MacAddr = serde_json::from_str(&json).unwrap();
+        assert_eq!(round, mac);
+        assert!(serde_json::from_str::<MacAddr>("\"nope\"").is_err());
+    }
+
+    #[test]
+    fn ssid_invalid_utf8_and_nul_handling() {
+        assert_eq!(Ssid::from_bytes(b"abc\0def").as_str(), "abc");
+        assert!(!Ssid::from_bytes(&[0xFF, 0xFE]).as_str().is_empty());
+        assert_eq!(Security::Wpa3.to_string(), "WPA3");
+        assert_eq!(PmfState::Required.to_string(), "required");
     }
 }

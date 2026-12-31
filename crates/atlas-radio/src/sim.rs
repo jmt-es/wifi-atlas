@@ -107,6 +107,15 @@ fn demo_networks() -> Vec<AccessPoint> {
             PmfState::Disabled,
             true,
         ),
+        ap(
+            [0x0A, 0x65, 0xBF, 0x3D, 0x47, 0x5B],
+            "STARLINK_5G",
+            108,
+            -64,
+            Security::Transition,
+            PmfState::Required,
+            false,
+        ),
     ]
 }
 
@@ -150,7 +159,7 @@ mod tests {
         assert!(info.monitor_mode);
         assert!(info.injection);
         let networks = radio.scan().unwrap();
-        assert_eq!(networks.len(), 5);
+        assert_eq!(networks.len(), 6);
         assert!(networks.iter().any(|ap| ap.ssid.as_str() == "Huerta"));
         assert!(networks.iter().any(|ap| ap.security == Security::Open));
     }
@@ -161,5 +170,23 @@ mod tests {
         radio.set_channel(48).unwrap();
         assert_eq!(radio.current_channel(), Some(48));
         assert_eq!(radio.set_channel(0), Err(RadioError::InvalidChannel(0)));
+        assert_eq!(radio.set_channel(234), Err(RadioError::InvalidChannel(234)));
+    }
+
+    #[test]
+    fn demo_networks_cover_security_and_band_cases() {
+        let mut radio = SimulatedRadio::default();
+        let networks = radio.scan().unwrap();
+        assert!(networks
+            .iter()
+            .any(|ap| ap.security == Security::Transition && ap.pmf == PmfState::Required));
+        assert!(networks.iter().any(|ap| ap.wps.enabled));
+        assert!(networks.iter().any(|ap| ap.ssid.is_hidden()));
+        assert!(networks.iter().any(|ap| ap.band == Band::Ghz5));
+        assert_eq!(radio.info().bands.len(), 3);
+        assert_eq!(
+            RadioError::Unsupported("injection").to_string(),
+            "radio backend does not support injection"
+        );
     }
 }

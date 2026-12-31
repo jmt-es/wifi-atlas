@@ -89,4 +89,13 @@ mod tests {
             Err(AuthorizationError::MissingScope)
         );
     }
+
+    #[test]
+    fn written_permission_and_labels() {
+        let auth = Authorization::written_permission("Contract #42");
+        assert_eq!(auth.basis, AuthorizationBasis::WrittenPermission);
+        assert_eq!(auth.basis.label(), "written permission");
+        assert!(auth.assert_authorized().is_ok());
+        assert_eq!(AuthorizationBasis::Owned.label(), "owned network");
+    }
 }

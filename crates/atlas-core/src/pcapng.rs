@@ -377,4 +377,152 @@ mod tests {
             Err(PcapError::BadBlock(_, _))
         ));
     }
+
+    fn epb(interface_id: u32, packet: &[u8]) -> Vec<u8> {
+        let mut body = vec![0u8; 20];
+        body[0..4].copy_from_slice(&interface_id.to_le_bytes());
+        body[4..8].copy_from_slice(&1u32.to_le_bytes()); // timestamp high
+        body[8..12].copy_from_slice(&2u32.to_le_bytes()); // timestamp low
+        body[12..16].copy_from_slice(&(packet.len() as u32).to_le_bytes());
+        body[16..20].copy_from_slice(&(packet.len() as u32).to_le_bytes());
+        body.extend_from_slice(packet);
+        block(6, &body)
+    }
+
+    fn radiotap_plain() -> Vec<u8> {
+        let mut rt = vec![0u8; 8];
+        rt[2..4].copy_from_slice(&8u16.to_le_bytes());
+        rt
+    }
+
+    fn radiotap_with_rssi(rssi: i8) -> Vec<u8> {
+        let mut rt = vec![0u8; 12];
+        rt[2..4].copy_from_slice(&12u16.to_le_bytes());
+        rt[4..8].copy_from_slice(&(1u32 << 5).to_le_bytes()); // signal present
+        rt[8] = rssi as u8;
+        rt
+    }
+
+    fn pcapng_with_epbs(link_type: u16, packets: &[Vec<u8>]) -> Vec<u8> {
+        let mut file = Vec::new();
+        file.extend_from_slice(&block(0x0A0D_0D0A, &[0x4D, 0x3C, 0x2B, 0x1A]));
+        let mut idb = vec![0u8; 8];
+        idb[0..2].copy_from_slice(&link_type.to_le_bytes());
+        file.extend_from_slice(&block(1, &idb));
+        for packet in packets {
+            file.extend_from_slice(&epb(0, packet));
+        }
+        file
+    }
+
+    #[test]
+    fn parses_simple_packet_block() {
+        let mut file = Vec::new();
+        file.extend_from_slice(&block(0x0A0D_0D0A, &[0x4D, 0x3C, 0x2B, 0x1A]));
+        let mut idb = vec![0u8; 8];
+        idb[0..2].copy_from_slice(&105u16.to_le_bytes());
+        file.extend_from_slice(&block(1, &idb));
+        let frame = synthetic_beacon();
+        let mut spb = Vec::new();
+        spb.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+        spb.extend_from_slice(&frame);
+        file.extend_from_slice(&block(3, &spb));
+        let scan = scan_pcapng(&file).unwrap();
+        assert_eq!(scan.networks.len(), 1);
+        assert_eq!(scan.networks[0].ssid.as_str(), "Huerta");
+    }
+
+    #[test]
+    fn aggregates_duplicate_beacons_and_keeps_best_rssi() {
+        let mut hidden = synthetic_beacon();
+        hidden.truncate(36);
+        hidden.extend_from_slice(&[0, 0, 3, 1, 5]); // hidden SSID + channel 5
+        let visible = synthetic_beacon();
+        let mut first = radiotap_with_rssi(-80);
+        first.extend_from_slice(&hidden);
+        let mut second = radiotap_with_rssi(-50);
+        second.extend_from_slice(&visible);
+        let file = pcapng_with_epbs(127, &[first, second]);
+        let scan = scan_pcapng(&file).unwrap();
+        assert_eq!(scan.networks.len(), 1);
+        assert_eq!(scan.networks[0].observations, 2);
+        assert_eq!(scan.networks[0].ssid.as_str(), "Huerta");
+        assert_eq!(scan.networks[0].rssi_dbm, Some(-50));
+    }
+
+    #[test]
+    fn parses_extended_present_words_flags_and_rssi() {
+        let mut rt = vec![0u8; 34];
+        rt[2..4].copy_from_slice(&34u16.to_le_bytes());
+        let present0 = (1u32 << 31) | (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 5);
+        rt[4..8].copy_from_slice(&present0.to_le_bytes());
+        rt[8..12].copy_from_slice(&0u32.to_le_bytes()); // second present word terminates
+        rt[16..24].copy_from_slice(&123u64.to_le_bytes()); // TSFT
+        rt[24] = 0x10; // flags: FCS
+        rt[25] = 2; // rate
+        rt[26..30].copy_from_slice(&[0x80, 0x09, 0xA0, 0x00]); // channel 2432 MHz
+        rt[30] = (-79i8) as u8;
+        let (header_len, info) = parse_radiotap(&rt).unwrap();
+        assert_eq!(header_len, 34);
+        assert_eq!(info.flags, Some(0x10));
+        assert_eq!(info.rssi_dbm, Some(-79));
+    }
+
+    #[test]
+    fn resets_interfaces_between_sections_and_errors_on_unknown_interface() {
+        let mut file = Vec::new();
+        file.extend_from_slice(&block(0x0A0D_0D0A, &[0x4D, 0x3C, 0x2B, 0x1A]));
+        let mut idb = vec![0u8; 8];
+        idb[0..2].copy_from_slice(&105u16.to_le_bytes());
+        file.extend_from_slice(&block(1, &idb));
+        file.extend_from_slice(&epb(0, &synthetic_beacon()));
+        // New section, new interface table (radiotap).
+        file.extend_from_slice(&block(0x0A0D_0D0A, &[0x4D, 0x3C, 0x2B, 0x1A]));
+        idb[0..2].copy_from_slice(&127u16.to_le_bytes());
+        file.extend_from_slice(&block(1, &idb));
+        let mut packet = radiotap_plain();
+        packet.extend_from_slice(&synthetic_beacon());
+        file.extend_from_slice(&epb(0, &packet));
+        let scan = scan_pcapng(&file).unwrap();
+        assert_eq!(scan.networks.len(), 1);
+        assert_eq!(scan.networks[0].observations, 2);
+
+        let bad = pcapng_with_epbs(105, &[]);
+        let mut with_unknown = bad.clone();
+        with_unknown.extend_from_slice(&epb(3, &synthetic_beacon()));
+        assert_eq!(
+            scan_pcapng(&with_unknown),
+            Err(PcapError::UnknownInterface(3))
+        );
+    }
+
+    #[test]
+    fn malformed_radiotap_and_random_bytes_do_not_panic() {
+        assert!(parse_radiotap(&[0u8; 3]).is_none());
+        let mut short_header = vec![0u8; 8];
+        short_header[2..4].copy_from_slice(&2u16.to_le_bytes());
+        assert!(parse_radiotap(&short_header).is_none());
+        let mut state: u64 = 0xD1B5_4A32_D192_ED03;
+        for len in 0..64usize {
+            for _ in 0..4 {
+                let mut bytes = vec![0u8; len];
+                for byte in &mut bytes {
+                    state ^= state << 13;
+                    state ^= state >> 7;
+                    state ^= state << 17;
+                    *byte = (state & 0xFF) as u8;
+                }
+                let _ = scan_pcapng(&bytes);
+            }
+        }
+    }
+
+    #[test]
+    fn unsupported_link_types_are_ignored() {
+        let file = pcapng_with_epbs(1, &[vec![0u8; 64]]);
+        let scan = scan_pcapng(&file).unwrap();
+        assert_eq!(scan.packets, 1);
+        assert_eq!(scan.networks.len(), 0);
+        assert_eq!(scan.parse_errors, 0);
+    }
 }
