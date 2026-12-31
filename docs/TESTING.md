@@ -38,6 +38,10 @@ The same Cargo steps run in `.github/workflows/ci.yml` on:
 - Each hardware run records OS, kernel/driver, adapter VID:PID, firmware, channel plan and pcapng.
 - Never include real network secrets, PSKs or GPS tracks in committed fixtures.
 
+## Real-capture validation
+
+`atlas parse-pcap <capture.pcapng> --authorized --scope ...` was validated against three real monitor-mode captures from earlier authorized audits: 39 unique networks / 262,901 packets (0 parse errors), 81 networks / 236,510 packets (1 parse error) and 34 networks / 159,213 packets (0 parse errors). See [`VALIDATION.md`](VALIDATION.md) for the corpus summary and the offline Huerta PSK check (9/9 handshakes recovered).
+
 ## Efficiency loop (Rust vs Blood)
 
 `bench/rust` and `bench/blood` implement the same workload (hash/parse/checksum benchmark). `docs/LANGUAGE-EVALUATION.md` records build time, runtime, memory and binary size across iterations.

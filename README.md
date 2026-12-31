@@ -12,6 +12,7 @@ Read the full mission in [`MISSION.md`](MISSION.md).
 
 - [x] Repository, mission, architecture and migration inventory
 - [x] Rust workspace: core model, 802.11 beacon parser, NMEA GPS parser, report generator, simulated radio and CLI demo
+- [x] Offline pcapng/radiotap reader with FCS stripping, RSSI and real-capture validation
 - [x] Cross-platform CI workflow and local test loop
 - [x] Blood 0.0.28 installed and a first language-efficiency benchmark track
 - [ ] Native USB monitor-mode backend for RTL8812BU/T3U on macOS/Windows/Linux

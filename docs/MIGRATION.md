@@ -7,8 +7,9 @@ Status: **pre-alpha**. This table is the single source of truth for what we are 
 | Adapter discovery + monitor mode abstraction | wifikit, hcxdumptool, airmon-ng | `atlas-radio` | Trait + simulation; native USB planned |
 | USB Wi-Fi driver userspace (RTL8812BU/T3U) | wifikit, out-of-tree Linux drivers | `atlas-radio` | Planned (macOS first, then Linux/Windows) |
 | Beacon/probe/802.11 parsing | Kismet, AngryOxide, wifikit | `atlas-core` | Initial beacon/probe parser with tests |
+| Offline pcapng/radiotap reader (FCS, RSSI) | dumpcap/tshark + prior scripts | `atlas-core` + `atlas-cli` | Implemented; validated on 3 real captures (0–1 parse errors, 159k–263k packets) |
 | RSN/PMF/WPA/WPA3/WPS detection | hcxtools, Kismet, AngryOxide | `atlas-core` | Initial RSN/WPA/WPS detection |
-| Passive scan of all visible networks | Kismet, iw, wash | `atlas-radio` + `atlas-cli` | Simulated scan; live capture planned |
+| Passive scan of all visible networks | Kismet, iw, wash | `atlas-radio` + `atlas-cli` | Simulated scan + offline real-capture parser; live capture planned |
 | Channel scheduler, all bands 2.4/5/6 GHz | Kismet, AngryOxide | `atlas-capture` | Planned |
 | PMKID + EAPOL capture | hcxdumptool, AngryOxide | `atlas-capture` | Planned |
 | Deauth, anonymous reassociation, CSA/PMF bypass | AngryOxide, Airgeddon | `atlas-capture` | Planned |

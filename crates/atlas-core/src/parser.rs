@@ -71,15 +71,18 @@ pub fn parse_ies(mut data: &[u8]) -> Result<Vec<Ie<'_>>, ParseError> {
 }
 
 pub fn parse_frame(bytes: &[u8]) -> Result<ParsedFrame, ParseError> {
+    if bytes.is_empty() {
+        return Err(ParseError::TooShort { need: 1, got: 0 });
+    }
+    let frame_type = (bytes[0] >> 2) & 0x03;
+    if frame_type != 0 {
+        return Err(ParseError::NotManagement { frame_type });
+    }
     if bytes.len() < 24 {
         return Err(ParseError::TooShort {
             need: 24,
             got: bytes.len(),
         });
-    }
-    let frame_type = (bytes[0] >> 2) & 0x03;
-    if frame_type != 0 {
-        return Err(ParseError::NotManagement { frame_type });
     }
     let subtype = bytes[0] >> 4;
     match subtype {
@@ -451,6 +454,11 @@ mod tests {
         data[0] = 0x08; // data frame
         assert!(matches!(
             parse_frame(&data),
+            Err(ParseError::NotManagement { .. })
+        ));
+        // Short control frames (e.g. ACK) are not management frames.
+        assert!(matches!(
+            parse_frame(&[0xD4, 0x00]),
             Err(ParseError::NotManagement { .. })
         ));
     }

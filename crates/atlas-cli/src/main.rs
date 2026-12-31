@@ -1,5 +1,5 @@
 use atlas_core::{
-    build_report, parse_gga, Authorization, AuthorizationBasis, AUTHORIZED_USE_BANNER,
+    build_report, parse_gga, scan_pcapng, Authorization, AuthorizationBasis, AUTHORIZED_USE_BANNER,
 };
 use atlas_radio::{current_platform, discover_native_adapters, RadioBackend, SimulatedRadio};
 use clap::{Args, Parser, Subcommand};
@@ -26,6 +26,8 @@ enum Commands {
     Demo(DemoArgs),
     /// Show platform capabilities and detected native wireless interfaces
     Platform,
+    /// Parse an authorized pcapng monitor capture offline and summarize its beacons
+    ParsePcap(ParsePcapArgs),
 }
 
 #[derive(Args, Debug)]
@@ -42,6 +44,25 @@ struct DemoArgs {
     /// Directory where report.md and report.json are written
     #[arg(long, default_value = "runs/demo")]
     output: PathBuf,
+}
+
+#[derive(Args, Debug)]
+struct ParsePcapArgs {
+    /// Declare that the capture covers networks you own or may audit in writing
+    #[arg(long)]
+    authorized: bool,
+    /// Human-readable authorization scope included in the report
+    #[arg(long, default_value = "captured authorized networks")]
+    scope: String,
+    /// Mark the declared scope as covered by explicit written permission
+    #[arg(long)]
+    written_permission: bool,
+    /// Optional directory where report.md and report.json are written
+    #[arg(long)]
+    output: Option<PathBuf>,
+    /// Path to a pcapng capture with radiotap/IEEE 802.11 monitor frames
+    #[arg(value_name = "PCAPNG")]
+    input: PathBuf,
 }
 
 fn main() {
@@ -84,16 +105,73 @@ fn run(cli: Cli) -> Result<(), Box<dyn Error>> {
             }
             Ok(())
         }
+        Commands::ParsePcap(args) => run_parse_pcap(args),
     }
 }
 
-fn run_demo(args: DemoArgs) -> Result<(), Box<dyn Error>> {
-    let basis = if args.written_permission {
+fn authorization_from_args(
+    scope: String,
+    written_permission: bool,
+    authorized: bool,
+) -> Authorization {
+    let basis = if written_permission {
         AuthorizationBasis::WrittenPermission
     } else {
         AuthorizationBasis::Owned
     };
-    let authorization = Authorization::new(args.scope, basis, args.authorized);
+    Authorization::new(scope, basis, authorized)
+}
+
+fn run_parse_pcap(args: ParsePcapArgs) -> Result<(), Box<dyn Error>> {
+    let authorization =
+        authorization_from_args(args.scope, args.written_permission, args.authorized);
+    authorization.assert_authorized()?;
+    let bytes = fs::read(&args.input)?;
+    let scan = scan_pcapng(&bytes)?;
+    println!(
+        "Packets: {} | parsed management: {} | probe requests: {} | ignored frames: {} | parse errors: {} | unique networks: {}",
+        scan.packets,
+        scan.parsed_frames,
+        scan.probe_requests,
+        scan.ignored_frames,
+        scan.parse_errors,
+        scan.networks.len()
+    );
+    for ap in scan.networks.iter().take(15) {
+        println!(
+            "  {}  {}  ch {}  {}  PMF {}  WPS {}  observations {}",
+            ap.bssid,
+            ap.display_ssid(),
+            ap.channel,
+            ap.security,
+            ap.pmf,
+            if ap.wps.enabled { "yes" } else { "no" },
+            ap.observations
+        );
+    }
+    if let Some(output) = args.output {
+        let generated_at_unix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_secs())
+            .unwrap_or(0);
+        let report = build_report(scan.networks, vec![], authorization, generated_at_unix)?;
+        fs::create_dir_all(&output)?;
+        let markdown_path = output.join("report.md");
+        let json_path = output.join("report.json");
+        fs::write(&markdown_path, report.to_markdown())?;
+        fs::write(&json_path, report.to_json_pretty()?)?;
+        println!(
+            "Report: {} | JSON: {}",
+            markdown_path.display(),
+            json_path.display()
+        );
+    }
+    Ok(())
+}
+
+fn run_demo(args: DemoArgs) -> Result<(), Box<dyn Error>> {
+    let authorization =
+        authorization_from_args(args.scope, args.written_permission, args.authorized);
     authorization.assert_authorized()?;
 
     let mut radio = SimulatedRadio::with_demo_networks();
