@@ -2,47 +2,47 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Format the current local time as HH:MM:SS.
-/// Uses libc localtime_r for timezone-aware formatting on Unix systems.
-///
-/// # Safety rationale
-/// Uses `unsafe` for libc::localtime_r FFI — not USB register access,
-/// but required for timezone conversion without adding chrono dependency.
-/// Safety is guaranteed because:
-/// - `epoch_secs` is a valid time_t from SystemTime
-/// - `tm` is properly zeroed before use
-/// - localtime_r is thread-safe (unlike localtime)
-pub fn local_clock_hms() -> String {
-    let epoch_secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as libc::time_t;
-
-    // SAFETY: tm is zeroed, epoch_secs is valid, localtime_r is thread-safe.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    unsafe { libc::localtime_r(&epoch_secs, &mut tm); }
-
-    format!("{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec)
+fn civil_from_days(days: i64) -> (i32, u32, u32) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    ((y + if m <= 2 { 1 } else { 0 }) as i32, m as u32, d as u32)
 }
 
-/// Format the current local time as YYYYMMDD-HHMMSS for use in filenames.
-///
-/// # Safety rationale
-/// Same as `local_clock_hms` — uses libc::localtime_r for timezone conversion.
-pub fn local_datetime_file_stamp() -> String {
-    let epoch_secs = SystemTime::now()
+fn now_parts() -> (i32, u32, u32, u32, u32, u32) {
+    let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
-        .as_secs() as libc::time_t;
-
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    unsafe { libc::localtime_r(&epoch_secs, &mut tm); }
-
-    format!(
-        "{:04}{:02}{:02}-{:02}{:02}{:02}",
-        tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
-        tm.tm_hour, tm.tm_min, tm.tm_sec,
+        .as_secs() as i64;
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
+    let (year, month, day) = civil_from_days(days);
+    (
+        year,
+        month,
+        day,
+        (rem / 3600) as u32,
+        ((rem % 3600) / 60) as u32,
+        (rem % 60) as u32,
     )
+}
+
+/// Format the current UTC time as HH:MM:SS.
+pub fn local_clock_hms() -> String {
+    let (_, _, _, hour, minute, second) = now_parts();
+    format!("{hour:02}:{minute:02}:{second:02}")
+}
+
+/// Format the current UTC time as YYYYMMDD-HHMMSS for use in filenames.
+pub fn local_datetime_file_stamp() -> String {
+    let (year, month, day, hour, minute, second) = now_parts();
+    format!("{year:04}{month:02}{day:02}-{hour:02}{minute:02}{second:02}")
 }
 
 #[cfg(test)]
@@ -52,11 +52,9 @@ mod tests {
     #[test]
     fn test_local_clock_hms_format() {
         let clock = local_clock_hms();
-        // Should be HH:MM:SS format
         assert_eq!(clock.len(), 8);
         assert_eq!(&clock[2..3], ":");
         assert_eq!(&clock[5..6], ":");
-        // Hours, minutes, seconds should be valid
         let h: u32 = clock[0..2].parse().unwrap();
         let m: u32 = clock[3..5].parse().unwrap();
         let s: u32 = clock[6..8].parse().unwrap();
@@ -68,10 +66,8 @@ mod tests {
     #[test]
     fn test_local_datetime_file_stamp_format() {
         let stamp = local_datetime_file_stamp();
-        // Should be YYYYMMDD-HHMMSS format (15 chars)
         assert_eq!(stamp.len(), 15);
         assert_eq!(&stamp[8..9], "-");
-        // Year should be >= 2024
         let year: u32 = stamp[0..4].parse().unwrap();
         assert!(year >= 2024);
     }

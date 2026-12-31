@@ -8,4 +8,3 @@ pub mod pipeline;
 pub mod adapter;
 pub mod scanner;
 pub mod attacks;
-pub mod cli;
