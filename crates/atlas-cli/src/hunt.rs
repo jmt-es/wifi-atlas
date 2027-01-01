@@ -292,11 +292,56 @@ fn run_candidates(
     shown_matches(hash_file, potfile)
 }
 
+fn process_alive(pid: u32) -> bool {
+    #[cfg(unix)]
+    {
+        Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false)
+    }
+    #[cfg(windows)]
+    {
+        let _ = pid;
+        true
+    }
+}
+
+fn kill_process(pid: u32) {
+    #[cfg(unix)]
+    {
+        let _ = Command::new("kill").arg(pid.to_string()).status();
+    }
+    #[cfg(windows)]
+    {
+        let _ = Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .status();
+    }
+}
+
+fn spawn_hashcat_watcher(pid: u32, control_path: PathBuf) {
+    thread::spawn(move || loop {
+        thread::sleep(Duration::from_millis(500));
+        if !process_alive(pid) {
+            break;
+        }
+        if !read_control(&control_path).1 {
+            kill_process(pid);
+            break;
+        }
+    });
+}
+
 fn spawn_wordlist_hashcat(
     output: &Path,
     hash_file: &Path,
     wordlist: &Path,
     potfile: &Path,
+    control_path: &Path,
 ) -> Option<Child> {
     if !wordlist.exists() {
         return None;
@@ -310,6 +355,7 @@ fn spawn_wordlist_hashcat(
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
+    spawn_hashcat_watcher(child.id(), control_path.to_path_buf());
     append_log(
         &output.join("hashcat.log"),
         &format!("started async wordlist {:?}", wordlist),
@@ -816,7 +862,13 @@ pub fn run(opts: HuntOptions) -> Result<(), Box<dyn Error>> {
             if hashcat_job.is_none() && !opts.wordlists.is_empty() {
                 let wordlist = &opts.wordlists[(round as usize - 1) % opts.wordlists.len()];
                 println!("Starting async hashcat wordlist: {}", wordlist.display());
-                hashcat_job = spawn_wordlist_hashcat(&opts.output, &hash_file, wordlist, &potfile);
+                hashcat_job = spawn_wordlist_hashcat(
+                    &opts.output,
+                    &hash_file,
+                    wordlist,
+                    &potfile,
+                    &control_path,
+                );
                 status.hashcat_running = hashcat_job.is_some();
                 status.hashcat_started_unix = status.hashcat_running.then(|| {
                     SystemTime::now()

@@ -320,7 +320,13 @@ async function postControl(patch){
   };
   const body = Object.assign(base, patch);
   try {
-    await fetch("/api/control", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
+    const res = await fetch("/api/control", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
+    if (res.ok && lastState) {
+      if ("deauth_enabled" in body) lastState.deauth_enabled = body.deauth_enabled;
+      if ("cracking_enabled" in body) lastState.cracking_enabled = body.cracking_enabled;
+      if (Array.isArray(body.excluded)) lastState.excluded = body.excluded;
+      render(lastState);
+    }
     await refresh();
   } catch (e) { console.error(e); }
 }
@@ -422,7 +428,7 @@ function renderNetworks(s){
   });
   $("netCount").textContent = filtered.length + (filtered.length !== networks.length ? "/" + networks.length : "");
   $("netBody").innerHTML = filtered.length ? filtered.map(ap => {
-    const ex = ap.is_excluded || isExcluded(ap, excluded);
+    const ex = isExcluded(ap, excluded);
     const selected = !ex && (ap.is_selected !== false);
     const wpsOn = ap.wps && ap.wps.enabled;
     const ssid = ap.ssid ? esc(ap.ssid) : '<span class="hidden-ssid">&lt;hidden&gt;</span>';

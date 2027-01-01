@@ -57,6 +57,59 @@ fn tail_file(path: &Path, max_lines: usize) -> Vec<u8> {
     lines[start..].join("\n").into_bytes()
 }
 
+fn merge_state_with_control(state_bytes: &[u8], dir: &Path) -> Vec<u8> {
+    let Ok(mut state) = serde_json::from_slice::<serde_json::Value>(state_bytes) else {
+        return state_bytes.to_vec();
+    };
+    let Ok(control_bytes) = fs::read(dir.join("control.json")) else {
+        return state_bytes.to_vec();
+    };
+    let Ok(control) = serde_json::from_slice::<serde_json::Value>(&control_bytes) else {
+        return state_bytes.to_vec();
+    };
+    if let Some(object) = state.as_object_mut() {
+        if let Some(value) = control.get("deauth_enabled").and_then(|v| v.as_bool()) {
+            object.insert("deauth_enabled".to_string(), serde_json::json!(value));
+        }
+        if let Some(value) = control.get("cracking_enabled").and_then(|v| v.as_bool()) {
+            object.insert("cracking_enabled".to_string(), serde_json::json!(value));
+        }
+        if let Some(excluded) = control.get("excluded").and_then(|v| v.as_array()) {
+            object.insert("excluded".to_string(), serde_json::json!(excluded));
+            if let Some(networks) = object.get_mut("networks").and_then(|v| v.as_array_mut()) {
+                for network in networks.iter_mut() {
+                    if let Some(net) = network.as_object_mut() {
+                        let ssid = net
+                            .get("ssid")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_lowercase();
+                        let bssid = net
+                            .get("bssid")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_lowercase();
+                        let is_excluded = excluded.iter().any(|entry| {
+                            entry
+                                .as_str()
+                                .map(|value| {
+                                    let value = value.trim().to_lowercase();
+                                    value == ssid || value == bssid
+                                })
+                                .unwrap_or(false)
+                        });
+                        net.insert("is_excluded".to_string(), serde_json::json!(is_excluded));
+                        if is_excluded {
+                            net.insert("is_selected".to_string(), serde_json::json!(false));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    serde_json::to_vec(&state).unwrap_or_else(|_| state_bytes.to_vec())
+}
+
 fn content_length(headers: &str) -> usize {
     headers
         .lines()
@@ -139,7 +192,11 @@ fn handle_connection(mut stream: TcpStream, dir: &Path) {
         (_, "/api/state") => {
             let state_path = dir.join("state.json");
             match fs::read(&state_path) {
-                Ok(bytes) => ("200 OK", "application/json; charset=utf-8", bytes),
+                Ok(bytes) => (
+                    "200 OK",
+                    "application/json; charset=utf-8",
+                    merge_state_with_control(&bytes, dir),
+                ),
                 Err(_) => (
                     "200 OK",
                     "application/json; charset=utf-8",
