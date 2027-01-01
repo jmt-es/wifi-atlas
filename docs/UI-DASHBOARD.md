@@ -14,8 +14,10 @@ The UI polls `state.json` (written live by `atlas hunt`), `hunt.log`, `FOUND.txt
 - top bar: brand, authorized-use badge, live indicator, round/phase, last update, pause.
 - KPI cards: round, networks seen/selected, unique hashes, PMKID captured/failed/no-PMKID, WPS targets/success, pcap frames/MB, hashcat status/wordlist, excluded APs.
 - live networks table: search, band and security filters, signal bars, security/PMF/WPS badges, vendor, observations, excluded rows marked.
+- per-network vulnerability hints: public router algorithm badges (Comtrend/ZyXEL, Wlan2/6, Arcadyan, D-Link, TP-Link, Tecom, Huawei, ONO), generated candidate count, handshake state (`PMKID`, `M1+M2/M1+M2+M3/M1+M2+M3+M4` or `missing`), plus filters for handshake/missing/public-algo.
 - found state banner: turns green and shows SSID/BSSID/password on recovery (`FOUND.txt`).
-- round progress: phase + deauth sweep progress + PMKID/WPS/excluded/hashcat mini-stats.
+- controls: top-bar **Deauth ON/OFF**, **Cracking ON/OFF** and per-row exclude/include toggles; changes are sent to `control.json` via `POST /api/control` and applied live by `atlas hunt` (global deauth stop, hashcat stop, protecting more APs). `state.json` and the UI reflect the effective excluded list and deauth/cracking state.
+- round progress: phase + deauth sweep progress + hashcat status/wordlist/elapsed + PMKID/WPS/excluded/hashcat mini-stats.
 - live activity console: auto-scrolling `hunt.log` tail with severity colouring.
 - channel spectrum: canvas plot of AP RSSI vs channel with band/WPS colouring and 2.4/5/6 GHz tabs.
 

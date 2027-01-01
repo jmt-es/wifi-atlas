@@ -24,7 +24,7 @@ pub use pcapng::{
 pub use report::{
     analyze, build_report, summarize, AuditReport, ReportSummary, RiskFinding, Severity,
 };
-pub use router_keys::ssid_key_candidates;
+pub use router_keys::{router_algorithms, ssid_key_candidates};
 
 pub const AUTHORIZED_USE_BANNER: &str =
     "WiFi Atlas — AUTHORIZED USE ONLY: audit networks you own or have written permission to test.";

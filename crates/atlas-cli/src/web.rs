@@ -57,24 +57,86 @@ fn tail_file(path: &Path, max_lines: usize) -> Vec<u8> {
     lines[start..].join("\n").into_bytes()
 }
 
+fn content_length(headers: &str) -> usize {
+    headers
+        .lines()
+        .find_map(|line| {
+            let lower = line.to_ascii_lowercase();
+            lower
+                .strip_prefix("content-length:")
+                .and_then(|value| value.trim().parse::<usize>().ok())
+        })
+        .unwrap_or(0)
+}
+
 fn handle_connection(mut stream: TcpStream, dir: &Path) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-    let mut request = [0u8; 4096];
-    let read = stream.read(&mut request).unwrap_or(0);
-    let request_text = String::from_utf8_lossy(&request[..read]);
-    let target = request_text
-        .lines()
-        .next()
-        .and_then(|line| line.split_whitespace().nth(1))
-        .unwrap_or("/");
+    let mut raw = Vec::new();
+    let mut buffer = [0u8; 4096];
+    let mut header_end = None;
+    loop {
+        let read = stream.read(&mut buffer).unwrap_or(0);
+        if read == 0 {
+            break;
+        }
+        raw.extend_from_slice(&buffer[..read]);
+        if header_end.is_none() {
+            header_end = raw
+                .windows(4)
+                .position(|window| window == b"\r\n\r\n")
+                .map(|position| position + 4);
+        }
+        if let Some(end) = header_end {
+            let headers = String::from_utf8_lossy(&raw[..end]);
+            if raw.len() >= end + content_length(&headers) {
+                break;
+            }
+        }
+        if raw.len() > 1_048_576 {
+            break;
+        }
+    }
+    let header_end = header_end.unwrap_or(raw.len());
+    let headers = String::from_utf8_lossy(&raw[..header_end]);
+    let first_line = headers.lines().next().unwrap_or("");
+    let mut parts = first_line.split_whitespace();
+    let method = parts.next().unwrap_or("GET");
+    let target = parts.next().unwrap_or("/");
     let path = target.split('?').next().unwrap_or("/");
-    let (status, content_type, body): (&str, &str, Vec<u8>) = match path {
-        "/" => (
+    let request_body = &raw[header_end..];
+    let (status, content_type, body): (&str, &str, Vec<u8>) = match (method, path) {
+        ("POST", "/api/control") => {
+            if serde_json::from_slice::<serde_json::Value>(request_body).is_ok() {
+                let tmp = dir.join("control.json.tmp");
+                if fs::write(&tmp, request_body).is_ok()
+                    && fs::rename(&tmp, dir.join("control.json")).is_ok()
+                {
+                    (
+                        "200 OK",
+                        "application/json; charset=utf-8",
+                        b"{\"ok\":true}".to_vec(),
+                    )
+                } else {
+                    (
+                        "500 Internal Server Error",
+                        "application/json; charset=utf-8",
+                        b"{\"ok\":false,\"error\":\"write failed\"}".to_vec(),
+                    )
+                }
+            } else {
+                (
+                    "400 Bad Request",
+                    "application/json; charset=utf-8",
+                    b"{\"ok\":false,\"error\":\"invalid json\"}".to_vec(),
+                )
+            }
+        }
+        (_, "/") => (
             "200 OK",
             "text/html; charset=utf-8",
             DASHBOARD_HTML.as_bytes().to_vec(),
         ),
-        "/api/state" => {
+        (_, "/api/state") => {
             let state_path = dir.join("state.json");
             match fs::read(&state_path) {
                 Ok(bytes) => ("200 OK", "application/json; charset=utf-8", bytes),
@@ -85,12 +147,23 @@ fn handle_connection(mut stream: TcpStream, dir: &Path) {
                 ),
             }
         }
-        "/api/log" => (
+        (_, "/api/control") => {
+            let control_path = dir.join("control.json");
+            match fs::read(&control_path) {
+                Ok(bytes) => ("200 OK", "application/json; charset=utf-8", bytes),
+                Err(_) => (
+                    "200 OK",
+                    "application/json; charset=utf-8",
+                    br#"{"deauth_enabled":true,"cracking_enabled":true,"excluded":[]}"#.to_vec(),
+                ),
+            }
+        }
+        (_, "/api/log") => (
             "200 OK",
             "text/plain; charset=utf-8",
             tail_file(&dir.join("hunt.log"), 180),
         ),
-        "/api/found" => {
+        (_, "/api/found") => {
             let found_path = dir.join("FOUND.txt");
             match fs::read(&found_path) {
                 Ok(bytes) => ("200 OK", "text/plain; charset=utf-8", bytes),
@@ -101,14 +174,14 @@ fn handle_connection(mut stream: TcpStream, dir: &Path) {
                 ),
             }
         }
-        "/api/hashes" => {
+        (_, "/api/hashes") => {
             let hash_path = dir.join("hunt.hc22000");
             match fs::read(&hash_path) {
                 Ok(bytes) => ("200 OK", "text/plain; charset=utf-8", bytes),
                 Err(_) => ("200 OK", "text/plain; charset=utf-8", Vec::new()),
             }
         }
-        "/favicon.ico" => ("204 No Content", "image/x-icon", Vec::new()),
+        (_, "/favicon.ico") => ("204 No Content", "image/x-icon", Vec::new()),
         _ => (
             "404 Not Found",
             "text/plain; charset=utf-8",

@@ -307,6 +307,61 @@ pub fn ssid_key_candidates(ssid: &str, bssid: &MacAddr) -> Vec<String> {
     out
 }
 
+/// Names of public router-default algorithms whose SSID/MAC pattern matches.
+/// An empty list means only generic defaults/SSID/MAC forms apply.
+pub fn router_algorithms(ssid: &str, bssid: &MacAddr) -> Vec<&'static str> {
+    let upper = ssid.to_uppercase();
+    let mac = format!(
+        "{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}",
+        bssid.0[0], bssid.0[1], bssid.0[2], bssid.0[3], bssid.0[4], bssid.0[5]
+    );
+    let mut hints = Vec::new();
+    let wlan_xxxx = upper
+        .strip_prefix("WLAN_")
+        .or_else(|| upper.strip_prefix("JAZZTEL_"))
+        .map(|suffix| suffix.len() == 4 && suffix.chars().all(|c| c.is_ascii_hexdigit()))
+        .unwrap_or(false);
+    if wlan_xxxx {
+        hints.push("Comtrend/ZyXEL");
+    }
+    if upper.starts_with("WLAN_") && upper.len() == 7 {
+        hints.push("Wlan2");
+    }
+    if (upper.starts_with("WLAN") || upper.starts_with("WIFI") || upper.starts_with("YACOM"))
+        && ssid.len() >= 10
+    {
+        hints.push("Wlan6");
+    }
+    if upper.starts_with("TECOM-AH4") {
+        hints.push("Tecom");
+    }
+    if ssid.len() == 13 && (ssid.starts_with('P') || ssid.starts_with('p')) {
+        let rest: String = ssid.chars().skip(1).collect();
+        if rest.chars().all(|c| c.is_ascii_digit()) {
+            hints.push("ONO");
+        }
+    }
+    if (upper.starts_with("ARCOR-")
+        || upper.starts_with("EASYBOX")
+        || upper.starts_with("VODAFONE")
+        || upper.starts_with("WLAN-")
+        || upper.starts_with("WLAN "))
+        && ssid.len() >= 10
+    {
+        hints.push("Arcadyan/Vodafone");
+    }
+    if upper.starts_with("DLINK-") || upper.starts_with("D-LINK") {
+        hints.push("D-Link");
+    }
+    if mac.starts_with("F8D111") || upper.starts_with("TP-LINK") {
+        hints.push("TP-Link");
+    }
+    if upper.starts_with("INFINITUM") || mac.starts_with("6416F0") {
+        hints.push("Huawei");
+    }
+    hints
+}
+
 fn huawei_candidates(mac: &str) -> Vec<String> {
     if mac.len() != 12 || !mac.chars().all(|c| c.is_ascii_hexdigit()) {
         return Vec::new();
@@ -549,5 +604,18 @@ mod tests {
         assert!(keys.contains(&"MOVISTAR_2AD4".to_string()));
         let unique: HashSet<_> = keys.iter().collect();
         assert_eq!(unique.len(), keys.len());
+        assert!(router_algorithms("MOVISTAR_2AD4", &mac("7C:DB:98:B7:2A:D5")).is_empty());
+        assert_eq!(
+            router_algorithms("JAZZTEL_1234", &mac("00:1A:2B:11:22:33")),
+            vec!["Comtrend/ZyXEL"]
+        );
+        assert_eq!(
+            router_algorithms("WLAN123456", &mac("11:22:33:44:55:66")),
+            vec!["Wlan6"]
+        );
+        assert_eq!(
+            router_algorithms("VodafoneGG11", &mac("74:31:70:33:00:11")),
+            vec!["Arcadyan/Vodafone"]
+        );
     }
 }

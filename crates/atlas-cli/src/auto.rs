@@ -85,9 +85,14 @@ pub fn map_ap(ap: &WkAp) -> AccessPoint {
         radio_measurement: ap.capability & 0x1000 != 0,
         spectrum_management: ap.capability & 0x0100 != 0,
     };
+    let ssid_bytes = if ap.ssid_raw.is_empty() {
+        ap.ssid.as_bytes()
+    } else {
+        ap.ssid_raw.as_slice()
+    };
     AccessPoint {
         bssid: MacAddr::new(ap.bssid.0),
-        ssid: Ssid::from_bytes(ap.ssid_raw.as_slice()),
+        ssid: Ssid::from_bytes(ssid_bytes),
         channel: ap.channel,
         band: if ap.freq_mhz != 0 {
             Band::from_frequency_mhz(ap.freq_mhz as u32)
