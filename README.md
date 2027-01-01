@@ -71,6 +71,7 @@ Rust is the production language. Blood 0.0.28 is installed as a benchmark candid
 - [`docs/HUNT.md`](docs/HUNT.md) — persistent goal loop
 - [`docs/UI-DASHBOARD.md`](docs/UI-DASHBOARD.md) — localhost live dashboard (`atlas web`) and Codex mockup
 - [`docs/ROUTER-DEFAULTS.md`](docs/ROUTER-DEFAULTS.md) — public Spanish/world router default-key algorithms
+- [`data/README.md`](data/README.md) — public weak-router/Wi-Fi data sources and `--ssid-key-file` / `scripts/fetch-public-data.sh`
 - [`bench/CAPTURE-COMPARISON.md`](bench/CAPTURE-COMPARISON.md) — offline capture speed/memory vs tshark and hcxpcapngtool
 - [`docs/LANGUAGE-EVALUATION.md`](docs/LANGUAGE-EVALUATION.md) — Rust vs Blood benchmark plan
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to contribute

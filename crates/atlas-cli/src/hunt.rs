@@ -40,6 +40,31 @@ pub struct HuntOptions {
     pub skip_deauth: bool,
     pub wordlists: Vec<PathBuf>,
     pub include_hashes: Vec<PathBuf>,
+    pub ssid_key_files: Vec<PathBuf>,
+}
+
+fn load_ssid_keys(files: &[PathBuf], ssid: &str) -> Vec<String> {
+    let mut keys = Vec::new();
+    for file in files {
+        let Ok(text) = fs::read_to_string(file) else {
+            continue;
+        };
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let mut parts = line.splitn(2, ['\t', '|', ';', ',']);
+            let Some(name) = parts.next() else { continue };
+            let Some(key) = parts.next() else { continue };
+            let name = name.trim();
+            let key = key.trim();
+            if name.eq_ignore_ascii_case(ssid) && (8..=63).contains(&key.len()) {
+                keys.push(key.to_string());
+            }
+        }
+    }
+    keys
 }
 
 #[derive(Default)]
@@ -586,6 +611,11 @@ pub fn run(opts: HuntOptions) -> Result<(), Box<dyn Error>> {
         for ap in &aps {
             let bssid = MacAddr::new(ap.bssid.0);
             for candidate in ssid_key_candidates(&ap.ssid, &bssid) {
+                if seen_candidates.insert(candidate.clone()) {
+                    candidates.push(candidate);
+                }
+            }
+            for candidate in load_ssid_keys(&opts.ssid_key_files, &ap.ssid) {
                 if seen_candidates.insert(candidate.clone()) {
                     candidates.push(candidate);
                 }

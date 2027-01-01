@@ -168,6 +168,9 @@ struct HuntArgs {
     /// Existing hc22000 file(s) to include in every crack pass (repeatable)
     #[arg(long = "include-hashes")]
     include_hashes: Vec<PathBuf>,
+    /// Public SSID/PSK list file(s), one `ssid<tab|,|;|>|key` per line (repeatable)
+    #[arg(long = "ssid-key-file")]
+    ssid_key_files: Vec<PathBuf>,
 }
 
 #[derive(Args, Debug)]
@@ -257,6 +260,7 @@ fn run_hunt(args: HuntArgs) -> Result<(), Box<dyn Error>> {
         skip_deauth: args.skip_deauth,
         wordlists: args.wordlists,
         include_hashes: args.include_hashes,
+        ssid_key_files: args.ssid_key_files,
     })
 }
 
