@@ -26,6 +26,13 @@ atlas hunt --authorized --scope "my visible networks" \
 
 See `data/ssid-keys.sample.tsv` for the format. Lines starting with `#` and blank lines are ignored. Keys must be 8–63 characters.
 
+## wpa-sec public data (downloaded)
+
+- `~/.atlas/data/wpasec-cracked.txt` — public wpa-sec cracked-password dictionary (~831k keys, updated daily from `https://wpa-sec.stanev.org/dict/cracked.txt.gz`).
+- `~/.atlas/data/wpasec-rkg.txt` — public RouterKeygen-cracked key dictionary (`rkg.txt.gz`).
+- `scripts/wpasec_check.py` — k-anonymity check for nearby BSSID+SSID pairs (`bmacssid` endpoints); returns only leaked/not leaked, never passwords. Offline DB dumps: `https://wpa-sec.stanev.org/data/wpasec_macssid.json.gz` and `wpasec_pmk.json.gz`.
+- On the current 65 visible BSSID+SSID pairs (1 Jan 2027): **0 leaked** in wpa-sec.
+
 ## Notes
 
 - Public lists have mixed licences and sometimes stale/incorrect PSKs; Atlas only tests them against your authorized captures and writes hits to `runs/.../FOUND.txt`.
