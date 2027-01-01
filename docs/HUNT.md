@@ -20,7 +20,7 @@ Each round:
 3. Runs PMKID against eligible WPA2/WPA3 targets.
 4. Runs WPS Auto (computed PIN → Pixie Dust → Null PIN) against WPS targets.
 5. Runs short deauth sweeps against each selected AP to elicit reconnect handshakes; every frame is written to `hunt-capture.pcap` and EAPOL is captured into the store.
-6. Collects unique EAPOL/PMKID lines into `hunt.hc22000`, runs hashcat with generated candidates plus one rotating dictionary wordlist, and checks the potfile.
+6. Collects unique EAPOL/PMKID lines into `hunt.hc22000`, runs a quick candidate-key hashcat pass, then starts the rotating dictionary wordlist **asynchronously** so the next attack round continues capturing handshakes while hashcat runs; results are checked each round.
 7. Stops and writes `FOUND.txt` as soon as any PSK is recovered; otherwise repeats indefinitely while preserving the pcap and hash set.
 
 Safety: requires `--authorized` and embeds the declared scope in the log/report. Active attacks only against networks in the declared authorized scope.

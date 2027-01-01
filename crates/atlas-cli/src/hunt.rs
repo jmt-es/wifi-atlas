@@ -4,7 +4,7 @@ use std::error::Error;
 use std::fs::{self, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -99,56 +99,74 @@ fn collect_hash_lines(
     let _ = pmkid_lines;
 }
 
-fn run_hashcat(
+fn shown_matches(hash_file: &Path, potfile: &Path) -> Vec<(String, String, String)> {
+    let show = Command::new("hashcat")
+        .args(["-m", "22000", "--show", "--potfile-path"])
+        .arg(potfile)
+        .arg(hash_file)
+        .output();
+    if let Ok(show) = show {
+        let text = String::from_utf8_lossy(&show.stdout);
+        let mut found = Vec::new();
+        for line in text.lines() {
+            if let Some((hash, password)) = line.rsplit_once(':') {
+                let fields: Vec<&str> = hash.split('*').collect();
+                if fields.len() >= 6 {
+                    let bssid = fields[3].to_uppercase();
+                    let ssid = hex_decode_ascii(fields[5]);
+                    found.push((ssid, bssid, password.to_string()));
+                }
+            }
+        }
+        return found;
+    }
+    Vec::new()
+}
+
+fn run_candidates(
     output: &Path,
     hash_file: &Path,
     candidates_file: &Path,
-    wordlist: Option<&Path>,
     potfile: &Path,
 ) -> Vec<(String, String, String)> {
-    let mut attempts = vec![candidates_file.to_path_buf()];
-    if let Some(wordlist) = wordlist {
-        if wordlist.exists() {
-            attempts.push(wordlist.to_path_buf());
-        }
+    let status = Command::new("hashcat")
+        .args(["-m", "22000", "-a", "0", "--quiet", "--potfile-path"])
+        .arg(potfile)
+        .arg(hash_file)
+        .arg(candidates_file)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    append_log(
+        &output.join("hashcat.log"),
+        &format!("candidates => {:?}", status),
+    );
+    shown_matches(hash_file, potfile)
+}
+
+fn spawn_wordlist_hashcat(
+    output: &Path,
+    hash_file: &Path,
+    wordlist: &Path,
+    potfile: &Path,
+) -> Option<Child> {
+    if !wordlist.exists() {
+        return None;
     }
-    for attempt in attempts {
-        let status = Command::new("hashcat")
-            .args(["-m", "22000", "-a", "0", "--quiet", "--potfile-path"])
-            .arg(potfile)
-            .arg(hash_file)
-            .arg(&attempt)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        append_log(
-            &output.join("hashcat.log"),
-            &format!("hashcat {:?} => {:?}", attempt, status),
-        );
-        let show = Command::new("hashcat")
-            .args(["-m", "22000", "--show", "--potfile-path"])
-            .arg(potfile)
-            .arg(hash_file)
-            .output();
-        if let Ok(show) = show {
-            let text = String::from_utf8_lossy(&show.stdout);
-            let mut found = Vec::new();
-            for line in text.lines() {
-                if let Some((hash, password)) = line.rsplit_once(':') {
-                    let fields: Vec<&str> = hash.split('*').collect();
-                    if fields.len() >= 6 {
-                        let bssid = fields[3].to_uppercase();
-                        let ssid = hex_decode_ascii(fields[5]);
-                        found.push((ssid, bssid, password.to_string()));
-                    }
-                }
-            }
-            if !found.is_empty() {
-                return found;
-            }
-        }
-    }
-    Vec::new()
+    let child = Command::new("hashcat")
+        .args(["-m", "22000", "-a", "0", "--quiet", "--potfile-path"])
+        .arg(potfile)
+        .arg(hash_file)
+        .arg(wordlist)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    append_log(
+        &output.join("hashcat.log"),
+        &format!("started async wordlist {:?}", wordlist),
+    );
+    Some(child)
 }
 
 pub fn run(opts: HuntOptions) -> Result<(), Box<dyn Error>> {
@@ -231,10 +249,31 @@ pub fn run(opts: HuntOptions) -> Result<(), Box<dyn Error>> {
     let candidates_file = opts.output.join("candidates.txt");
     let mut round: u64 = 0;
     let mut found: Option<Vec<(String, String, String)>> = None;
+    let mut hashcat_job: Option<Child> = None;
 
     while opts.max_rounds == 0 || round < opts.max_rounds {
         round += 1;
         println!("\n===== HUNT ROUND {round} =====");
+        if let Some(child) = hashcat_job.as_mut() {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    println!("Async hashcat finished: {status}");
+                    hashcat_job = None;
+                    let matches = shown_matches(&hash_file, &potfile);
+                    if !matches.is_empty() {
+                        write_found(&opts.output, &matches)?;
+                        found = Some(matches);
+                        append_log(&log_path, &format!("round {round} FOUND"));
+                        break;
+                    }
+                }
+                Ok(None) => println!("Async hashcat still running; continuing live attacks"),
+                Err(error) => {
+                    println!("Async hashcat wait error: {error}");
+                    hashcat_job = None;
+                }
+            }
+        }
         append_log(&log_path, &format!("round {round} start"));
         let mut aps: Vec<WkAp> = store.get_aps().into_values().collect();
         aps.sort_by_key(|ap| std::cmp::Reverse(ap.rssi));
@@ -396,28 +435,21 @@ pub fn run(opts: HuntOptions) -> Result<(), Box<dyn Error>> {
         sorted_hashes.sort();
         if !sorted_hashes.is_empty() {
             fs::write(&hash_file, format!("{}\n", sorted_hashes.join("\n")))?;
-            let wordlist = if opts.wordlists.is_empty() {
-                None
-            } else {
-                Some(opts.wordlists[(round as usize - 1) % opts.wordlists.len()].as_path())
-            };
             println!(
-                "Cracking {} unique hashes (wordlist={:?})",
-                sorted_hashes.len(),
-                wordlist.map(|p| p.file_name().unwrap_or_default())
+                "Candidate crack pass on {} unique hashes",
+                sorted_hashes.len()
             );
-            let matches = run_hashcat(
-                &opts.output,
-                &hash_file,
-                &candidates_file,
-                wordlist,
-                &potfile,
-            );
+            let matches = run_candidates(&opts.output, &hash_file, &candidates_file, &potfile);
             if !matches.is_empty() {
                 write_found(&opts.output, &matches)?;
                 found = Some(matches);
                 append_log(&log_path, &format!("round {round} FOUND"));
                 break;
+            }
+            if hashcat_job.is_none() && !opts.wordlists.is_empty() {
+                let wordlist = &opts.wordlists[(round as usize - 1) % opts.wordlists.len()];
+                println!("Starting async hashcat wordlist: {}", wordlist.display());
+                hashcat_job = spawn_wordlist_hashcat(&opts.output, &hash_file, wordlist, &potfile);
             }
         }
         append_log(
@@ -431,6 +463,10 @@ pub fn run(opts: HuntOptions) -> Result<(), Box<dyn Error>> {
         );
     }
 
+    if let Some(mut child) = hashcat_job.take() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
     scanner.stop();
     let _ = scanner_thread.join();
     manager.release_all();
