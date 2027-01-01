@@ -11,7 +11,7 @@ atlas hunt --authorized --scope "my visible authorized networks" \
   --wordlist wordlists/rockyou.txt
 ```
 
-Defaults: `--max-rounds 0` (infinite until success), 8 s scan warm-up, 2.4/5 GHz channel hopping, all visible networks eligible (use `--target <SSID|BSSID>` to narrow).
+Defaults: `--max-rounds 0` (infinite until success), 8 s scan warm-up, 2.4/5 GHz channel hopping, all visible networks eligible (use `--target <SSID|BSSID>` to narrow, and `--exclude <SSID|BSSID>` repeatable to protect your own AP, e.g. `--exclude MOVISTAR_32F3`).
 
 Each round:
 

@@ -138,6 +138,9 @@ struct HuntArgs {
     /// Restrict attacks to this SSID or BSSID (all visible if omitted)
     #[arg(long)]
     target: Option<String>,
+    /// Exclude an SSID or BSSID from all attacks (repeatable; e.g. your own AP)
+    #[arg(long = "exclude")]
+    exclude: Vec<String>,
     /// Number of rounds (0 = infinite until a key is found)
     #[arg(long, default_value_t = 0)]
     max_rounds: u64,
@@ -219,6 +222,7 @@ fn run_hunt(args: HuntArgs) -> Result<(), Box<dyn Error>> {
         scan_seconds: args.scan_seconds,
         dwell_ms: args.dwell_ms,
         target: args.target,
+        exclude: args.exclude,
         max_rounds: args.max_rounds,
         pmkid_timeout_secs: args.pmkid_timeout_secs,
         wps_timeout_secs: args.wps_timeout_secs,

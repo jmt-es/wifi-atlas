@@ -27,6 +27,7 @@ pub struct HuntOptions {
     pub scan_seconds: u64,
     pub dwell_ms: u64,
     pub target: Option<String>,
+    pub exclude: Vec<String>,
     pub max_rounds: u64,
     pub pmkid_timeout_secs: u64,
     pub wps_timeout_secs: u64,
@@ -277,7 +278,7 @@ pub fn run(opts: HuntOptions) -> Result<(), Box<dyn Error>> {
         append_log(&log_path, &format!("round {round} start"));
         let mut aps: Vec<WkAp> = store.get_aps().into_values().collect();
         aps.sort_by_key(|ap| std::cmp::Reverse(ap.rssi));
-        let selected_aps: Vec<WkAp> = if let Some(target) = &opts.target {
+        let mut selected_aps: Vec<WkAp> = if let Some(target) = &opts.target {
             aps.iter()
                 .filter(|ap| matches_target(ap, target))
                 .cloned()
@@ -285,10 +286,19 @@ pub fn run(opts: HuntOptions) -> Result<(), Box<dyn Error>> {
         } else {
             aps.clone()
         };
+        if !opts.exclude.is_empty() {
+            selected_aps.retain(|ap| {
+                !opts
+                    .exclude
+                    .iter()
+                    .any(|excluded| matches_target(ap, excluded))
+            });
+        }
         println!(
-            "Networks seen={} selected={} frames={}",
+            "Networks seen={} selected={} excluded={} frames={}",
             aps.len(),
             selected_aps.len(),
+            opts.exclude.len(),
             store.frame_count()
         );
 
