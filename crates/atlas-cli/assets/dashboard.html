@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WiFi Atlas — Hunt</title>
+<style>
+:root{
+  --bg:#070b14; --panel:#0b1320; --panel-2:#0e1828; --panel-3:#111e31;
+  --line:rgba(122,166,214,.16); --line-strong:rgba(122,200,235,.28);
+  --text:#e6effc; --muted:#8097b7; --dim:#58708f;
+  --cyan:#25d6ed; --cyan-soft:rgba(37,214,237,.12); --lime:#b9f23c; --lime-soft:rgba(185,242,60,.1);
+  --amber:#ffb84a; --red:#ff6170; --violet:#c59cff;
+  --mono:"SFMono-Regular",ui-monospace,Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:13px}
+body{min-height:100vh;background:
+  radial-gradient(1100px 500px at 74% -18%,rgba(37,214,237,.1),transparent 60%),
+  radial-gradient(900px 450px at -10% 14%,rgba(185,242,60,.06),transparent 58%),
+  var(--bg);}
+button,select,input{font:inherit;color:inherit}
+.app{max-width:1720px;margin:0 auto;padding:16px 18px 10px}
+.topbar{display:flex;align-items:center;gap:18px;padding:4px 2px 14px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:12px;min-width:250px}
+.logo{width:38px;height:38px;border:1px solid var(--line-strong);border-radius:10px;display:grid;place-items:center;background:linear-gradient(145deg,rgba(37,214,237,.16),rgba(7,11,20,.5));box-shadow:0 0 26px rgba(37,214,237,.12)}
+.logo svg{width:24px;height:24px}
+h1{font-size:24px;line-height:1;margin:0;letter-spacing:.2px;font-weight:740}
+h1 span{color:var(--cyan)}
+.brand-sub{color:var(--dim);font-size:10px;text-transform:uppercase;letter-spacing:1.5px;margin-top:5px}
+.auth-badge{border:1px solid rgba(255,184,74,.4);background:rgba(255,184,74,.08);color:var(--amber);padding:7px 12px;border-radius:8px;font-weight:700;font-size:10px;letter-spacing:.8px;text-transform:uppercase}
+.top-meta{margin-left:auto;display:flex;align-items:center;gap:16px;color:var(--muted);flex-wrap:wrap}
+.live{display:flex;align-items:center;gap:7px;color:var(--lime);font-weight:700;letter-spacing:.8px;font-size:11px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--lime);box-shadow:0 0 12px var(--lime)}
+.dot.off{background:var(--dim);box-shadow:none}
+.dot.warn{background:var(--amber);box-shadow:0 0 12px var(--amber)}
+.round-chip{display:flex;align-items:center;gap:7px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:rgba(15,27,44,.7);color:var(--muted)}
+.round-chip b{color:var(--text);font-family:var(--mono)}
+.round-chip .sep{color:var(--dim)}
+#topPhase{color:var(--cyan);font-weight:650;text-transform:uppercase;font-size:10px;letter-spacing:.6px}
+.updated{font-size:11px;color:var(--dim)}
+.updated b{color:var(--muted);font-family:var(--mono);font-weight:500}
+.button{border:1px solid var(--line);background:rgba(15,27,44,.8);border-radius:8px;padding:8px 12px;cursor:pointer;color:var(--muted);transition:.15s}
+.button:hover{border-color:var(--line-strong);color:var(--text);background:var(--panel-3)}
+.kpis{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.kpi{position:relative;border:1px solid var(--line);border-radius:11px;padding:12px 13px 11px;background:linear-gradient(180deg,rgba(17,30,49,.86),rgba(9,17,29,.92));min-height:104px;overflow:hidden}
+.kpi:after{content:"";position:absolute;inset:0 0 auto;height:1px;background:linear-gradient(90deg,transparent,rgba(37,214,237,.45),transparent);opacity:.5}
+.kpi-label{color:var(--muted);text-transform:uppercase;letter-spacing:.7px;font-size:9px;font-weight:700;display:flex;align-items:center;gap:6px;min-height:18px}
+.kpi-label .ico{color:var(--cyan);font-size:11px}
+.kpi-value{font-size:26px;line-height:1.1;font-weight:760;letter-spacing:-.5px;margin-top:9px;font-family:var(--mono)}
+.kpi-value small{font-size:12px;color:var(--dim);font-weight:500;letter-spacing:0}
+.kpi-sub{font-size:10px;color:var(--dim);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi .mini-bars{display:flex;gap:3px;margin-top:8px;height:4px}
+.kpi .mini-bars i{display:block;flex:1;background:rgba(37,214,237,.16);border-radius:1px}
+.kpi .mini-bars i.on{background:var(--cyan);box-shadow:0 0 6px rgba(37,214,237,.5)}
+.kpi.green .kpi-value{color:var(--lime)} .kpi.green .kpi-label .ico{color:var(--lime)}
+.kpi.amber .kpi-value{color:var(--amber)} .kpi.amber .kpi-label .ico{color:var(--amber)}
+.kpi.violet .kpi-value{color:var(--violet)} .kpi.violet .kpi-label .ico{color:var(--violet)}
+.layout{display:grid;grid-template-columns:minmax(0,2.15fr) minmax(340px,1fr);gap:12px;align-items:start}
+.panel{border:1px solid var(--line);border-radius:11px;background:linear-gradient(180deg,rgba(13,23,39,.92),rgba(8,15,27,.94));overflow:hidden;box-shadow:0 14px 35px rgba(0,0,0,.16)}
+.panel-head{display:flex;align-items:center;gap:10px;padding:11px 13px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.panel-title{font-size:14px;font-weight:700;letter-spacing:.2px;display:flex;align-items:center;gap:8px}
+.panel-title:before{content:"";width:3px;height:14px;background:var(--cyan);border-radius:2px;box-shadow:0 0 8px rgba(37,214,237,.5)}
+.count-pill{border:1px solid rgba(37,214,237,.3);background:var(--cyan-soft);color:var(--cyan);border-radius:6px;padding:2px 7px;font-family:var(--mono);font-size:10px}
+.panel-tools{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.search{position:relative}
+.search input{width:205px;border:1px solid var(--line);background:rgba(4,10,18,.7);border-radius:7px;padding:8px 10px;outline:none;font-size:11px;color:var(--text)}
+.search input:focus{border-color:var(--line-strong)}
+select{border:1px solid var(--line);background:rgba(4,10,18,.7);border-radius:7px;padding:8px 9px;font-size:11px;color:var(--muted);outline:none}
+.table-wrap{max-height:530px;overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:11px}
+thead{position:sticky;top:0;z-index:2;background:#0c1625}
+th{text-align:left;color:var(--dim);font-size:9px;text-transform:uppercase;letter-spacing:.8px;padding:10px 10px;border-bottom:1px solid var(--line);font-weight:700;white-space:nowrap}
+td{padding:9px 10px;border-bottom:1px solid rgba(122,166,214,.09);white-space:nowrap;vertical-align:middle}
+tbody tr{transition:background .12s}
+tbody tr:hover{background:rgba(37,214,237,.055)}
+tbody tr.selected{background:rgba(37,214,237,.045)}
+tbody tr.excluded{opacity:.45}
+.chk{width:13px;height:13px;border-radius:3px;border:1px solid rgba(37,214,237,.5);display:inline-block;position:relative;vertical-align:middle;background:rgba(37,214,237,.12)}
+.chk.on:after{content:"✓";position:absolute;left:1px;top:-3px;font-size:11px;color:var(--cyan);font-weight:800}
+.ssid{font-weight:650;color:var(--text);max-width:230px;overflow:hidden;text-overflow:ellipsis;display:inline-block;vertical-align:middle}
+.hidden-ssid{color:var(--dim);font-style:italic;font-weight:500}
+.bssid,.mono{font-family:var(--mono);color:var(--muted);font-size:10px}
+.band{color:var(--dim);font-size:10px}
+.signal{display:flex;align-items:center;gap:7px}
+.sig-bars{display:flex;align-items:flex-end;gap:2px;height:14px}
+.sig-bars i{width:3px;background:rgba(128,151,183,.3);border-radius:1px}
+.sig-bars i:nth-child(1){height:4px}.sig-bars i:nth-child(2){height:7px}.sig-bars i:nth-child(3){height:10px}.sig-bars i:nth-child(4){height:13px}
+.sig-bars i.on{background:var(--lime);box-shadow:0 0 5px rgba(185,242,60,.3)}
+.rssi{font-family:var(--mono);font-size:10px;color:var(--muted)}
+.badge{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:5px;padding:3px 7px;font-size:9px;font-weight:700;letter-spacing:.2px}
+.badge.wpa2{color:var(--cyan);border-color:rgba(37,214,237,.35);background:rgba(37,214,237,.08)}
+.badge.wpa3{color:var(--violet);border-color:rgba(197,156,255,.35);background:rgba(197,156,255,.08)}
+.badge.transition{color:var(--amber);border-color:rgba(255,184,74,.35);background:rgba(255,184,74,.08)}
+.badge.open,.badge.wep{color:var(--red);border-color:rgba(255,97,112,.42);background:rgba(255,97,112,.09)}
+.badge.enterprise{color:#7fe7ff;border-color:rgba(127,231,255,.35);background:rgba(127,231,255,.08)}
+.badge.unknown{color:var(--dim)}
+.pmf-required{color:var(--cyan)} .pmf-capable{color:var(--muted)} .pmf-disabled{color:var(--dim)}
+.wps-on{color:var(--amber);font-weight:650} .wps-off{color:var(--dim)}
+.obs{color:var(--dim);font-size:10px}
+.table-footer{display:flex;align-items:center;justify-content:space-between;padding:9px 13px;color:var(--dim);font-size:10px;border-top:1px solid var(--line)}
+.right{display:flex;flex-direction:column;gap:12px}
+.found-card{padding:14px;min-height:152px;border-color:rgba(185,242,60,.22);background:linear-gradient(135deg,rgba(185,242,60,.08),rgba(11,19,32,.96) 58%)}
+.found-card.is-found{border-color:rgba(185,242,60,.65);box-shadow:0 0 32px rgba(185,242,60,.12)}
+.found-state{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.found-kicker{font-size:10px;letter-spacing:1.3px;text-transform:uppercase;color:var(--dim);font-weight:700}
+.found-title{font-size:18px;font-weight:760;margin:5px 0 3px;color:var(--text)}
+.found-card.is-found .found-title{color:var(--lime);font-size:25px;letter-spacing:.3px}
+.found-sub{font-size:11px;color:var(--muted)}
+.found-orbit{width:54px;height:54px;border:1px solid rgba(185,242,60,.3);border-radius:50%;display:grid;place-items:center;color:var(--lime);font-size:23px;background:radial-gradient(circle,rgba(185,242,60,.12),transparent 65%)}
+.found-list{margin:10px 0 0;display:flex;flex-direction:column;gap:7px}
+.found-item{border:1px solid rgba(185,242,60,.25);background:rgba(185,242,60,.06);padding:8px 9px;border-radius:7px;font-family:var(--mono);font-size:11px;word-break:break-all}
+.found-item b{color:var(--lime)}
+.progress-panel{padding:13px 14px}
+.panel-kicker{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:700;margin-bottom:12px}
+.panel-kicker .ico{color:var(--cyan)}
+.progress-row{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:11px;margin-bottom:8px}
+.progress-row b{color:var(--cyan);font-family:var(--mono);font-size:13px}
+.bar{height:7px;background:rgba(128,151,183,.14);border-radius:4px;overflow:hidden;margin-bottom:13px}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--cyan),var(--lime));border-radius:4px;transition:width .25s}
+.mini-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;border-top:1px solid var(--line);padding-top:10px}
+.mini-stat{border-left:2px solid var(--line);padding-left:8px}
+.mini-stat.good{border-left-color:var(--lime)} .mini-stat.warn{border-left-color:var(--amber)} .mini-stat.alert{border-left-color:var(--red)}
+.mini-stat span{display:block;color:var(--dim);font-size:9px;text-transform:uppercase;letter-spacing:.4px;overflow:hidden;text-overflow:ellipsis}
+.mini-stat b{font-family:var(--mono);font-size:15px;color:var(--text)}
+.activity{display:flex;flex-direction:column;min-height:240px}
+.activity-head{display:flex;align-items:center;gap:8px;padding:11px 13px;border-bottom:1px solid var(--line)}
+.activity-head .panel-title{font-size:13px}
+.activity-tools{margin-left:auto;display:flex;gap:8px;align-items:center;color:var(--dim);font-size:10px}
+.toggle{cursor:pointer;user-select:none;accent-color:var(--cyan)}
+.log{height:245px;overflow:auto;margin:0;padding:11px 13px;font-family:var(--mono);font-size:10.5px;line-height:1.55;color:var(--muted);background:rgba(3,8,15,.42);white-space:pre-wrap;word-break:break-word}
+.log .l-found{color:var(--lime);font-weight:700}
+.log .l-warn{color:var(--amber)}
+.log .l-err{color:var(--red)}
+.log .l-ok{color:var(--cyan)}
+.spectrum{margin-top:12px}
+.spectrum-body{padding:8px 13px 11px}
+#spectrum{width:100%;height:220px;display:block}
+.legend{display:flex;gap:15px;padding:0 13px 10px;color:var(--dim);font-size:10px;flex-wrap:wrap}
+.legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
+.band-tabs{display:flex;gap:5px;margin-left:auto}
+.band-tab{border:1px solid var(--line);background:rgba(4,10,18,.5);color:var(--dim);border-radius:6px;padding:4px 8px;font-size:10px;cursor:pointer}
+.band-tab.active{color:var(--cyan);border-color:rgba(37,214,237,.4);background:var(--cyan-soft)}
+.footer{display:flex;align-items:center;gap:18px;color:var(--dim);font-size:10px;padding:12px 2px 4px;flex-wrap:wrap}
+.footer b{color:var(--muted);font-family:var(--mono)}
+.status-good{color:var(--lime)} .status-warn{color:var(--amber)} .status-alert{color:var(--red)}
+@media(max-width:1450px){.kpis{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:1050px){.layout{grid-template-columns:1fr}.right{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.activity{grid-column:1/-1}.kpis{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:700px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.right{display:flex}.top-meta{margin-left:0}.table-wrap{max-height:360px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M3 8.5a14 14 0 0 1 18 0M6 12a9.5 9.5 0 0 1 12 0M9 15.3a4.8 4.8 0 0 1 6 0" stroke="#25d6ed" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="19" r="1.4" fill="#b9f23c"/></svg>
+      </div>
+      <div>
+        <h1>WiFi Atlas <span>— Hunt</span></h1>
+        <div class="brand-sub">Native RTL8812BU / authorized audit</div>
+      </div>
+    </div>
+    <div class="auth-badge">Authorized use only</div>
+    <div class="top-meta">
+      <div class="live"><span class="dot" id="liveDot"></span><span id="liveLabel">LIVE</span></div>
+      <div class="round-chip">Round <b id="topRound">--</b><span class="sep">›</span><span id="topPhase">waiting</span></div>
+      <div class="updated">Last update <b id="lastUpdate">--</b></div>
+      <button class="button" id="pauseBtn" type="button">Pause</button>
+    </div>
+  </header>
+
+  <section class="kpis" aria-label="Live hunt metrics">
+    <div class="kpi"><div class="kpi-label"><span class="ico">◉</span>Round</div><div class="kpi-value" id="kpiRound">--</div><div class="kpi-sub">∞ until a key is found</div><div class="mini-bars" id="roundBars"></div></div>
+    <div class="kpi"><div class="kpi-label"><span class="ico">◌</span>Networks</div><div class="kpi-value" id="kpiNetworks">--</div><div class="kpi-sub" id="kpiNetworksSub">seen / selected</div></div>
+    <div class="kpi violet"><div class="kpi-label"><span class="ico">⌁</span>Hashes</div><div class="kpi-value" id="kpiHashes">--</div><div class="kpi-sub">unique EAPOL / PMKID</div></div>
+    <div class="kpi green"><div class="kpi-label"><span class="ico">✦</span>PMKID</div><div class="kpi-value" id="kpiPmkid">--</div><div class="kpi-sub" id="kpiPmkidSub">captured / failed</div></div>
+    <div class="kpi amber"><div class="kpi-label"><span class="ico">⌘</span>WPS</div><div class="kpi-value" id="kpiWps">--</div><div class="kpi-sub" id="kpiWpsSub">targets / success</div></div>
+    <div class="kpi"><div class="kpi-label"><span class="ico">▦</span>Frames</div><div class="kpi-value" id="kpiFrames">--</div><div class="kpi-sub" id="kpiFramesSub">MB pcap capture</div></div>
+    <div class="kpi violet"><div class="kpi-label"><span class="ico">⚡</span>Cracking</div><div class="kpi-value" id="kpiCrack">--</div><div class="kpi-sub" id="kpiCrackSub">hashcat status</div></div>
+    <div class="kpi"><div class="kpi-label"><span class="ico">⊘</span>Excluded</div><div class="kpi-value" id="kpiExcluded">--</div><div class="kpi-sub" id="kpiExcludedSub">protected APs</div></div>
+  </section>
+
+  <div class="layout">
+    <section class="panel networks">
+      <div class="panel-head">
+        <div class="panel-title">Live networks <span class="count-pill" id="netCount">0</span></div>
+        <div class="panel-tools">
+          <div class="search"><input id="search" type="search" placeholder="Search SSID or BSSID" autocomplete="off"></div>
+          <select id="bandFilter" aria-label="Band filter"><option value="all">All bands</option><option value="ghz24">2.4 GHz</option><option value="ghz5">5 GHz</option><option value="ghz6">6 GHz</option></select>
+          <select id="secFilter" aria-label="Security filter"><option value="all">All security</option><option value="wpa2">WPA2</option><option value="wpa3">WPA3</option><option value="transition">Transition</option><option value="open">Open</option></select>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th></th><th>SSID</th><th>BSSID</th><th>Ch / Band</th><th>RSSI ↓</th><th>Security</th><th>PMF</th><th>WPS</th><th>Vendor</th><th>Observations</th></tr></thead>
+          <tbody id="netBody"><tr><td colspan="10" style="padding:26px;text-align:center;color:var(--dim)">Waiting for live state…</td></tr></tbody>
+        </table>
+      </div>
+      <div class="table-footer"><span id="netShowing">Showing 0–0 of 0</span><span id="netSelected">Live state auto-refreshes every 2s</span></div>
+    </section>
+
+    <aside class="right">
+      <section class="panel found-card" id="foundCard">
+        <div class="found-state">
+          <div>
+            <div class="found-kicker" id="foundKicker">Hunt status</div>
+            <div class="found-title" id="foundTitle">Searching…</div>
+            <div class="found-sub" id="foundSub">No PSK recovered yet. Keep the loop running.</div>
+          </div>
+          <div class="found-orbit" id="foundOrbit">◎</div>
+        </div>
+        <div class="found-list" id="foundList"></div>
+      </section>
+
+      <section class="panel progress-panel">
+        <div class="panel-kicker"><span class="ico">◔</span>Round progress</div>
+        <div class="progress-row"><span id="progressLabel">Waiting for first round…</span><b id="progressPct">0%</b></div>
+        <div class="bar"><i id="progressFill"></i></div>
+        <div class="mini-stats">
+          <div class="mini-stat good"><span>PMKID cap</span><b id="miniPmkid">0</b></div>
+          <div class="mini-stat warn"><span>WPS targets</span><b id="miniWps">0</b></div>
+          <div class="mini-stat"><span>Excluded</span><b id="miniExcluded">0</b></div>
+          <div class="mini-stat"><span>Hashcat</span><b id="miniHashcat">idle</b></div>
+        </div>
+      </section>
+
+      <section class="panel activity">
+        <div class="activity-head"><div class="panel-title"><span style="color:var(--cyan);margin-right:2px">›</span> Live activity</div><div class="activity-tools"><label><input class="toggle" type="checkbox" id="autoScroll" checked> Auto-scroll</label></div></div>
+        <pre class="log" id="logBox">Waiting for hunt.log…</pre>
+      </section>
+    </aside>
+  </div>
+
+  <section class="panel spectrum">
+    <div class="panel-head"><div class="panel-title">Channel spectrum</div><div class="panel-tools"><div class="band-tabs"><button class="band-tab active" data-band="all">All</button><button class="band-tab" data-band="ghz24">2.4 GHz</button><button class="band-tab" data-band="ghz5">5 GHz</button><button class="band-tab" data-band="ghz6">6 GHz</button></div></div></div>
+    <div class="spectrum-body"><canvas id="spectrum" width="1200" height="220"></canvas></div>
+    <div class="legend"><span><i style="background:var(--cyan)"></i>2.4 GHz</span><span><i style="background:var(--lime)"></i>5 GHz</span><span><i style="background:var(--violet)"></i>6 GHz</span><span><i style="background:var(--amber)"></i>WPS enabled</span></div>
+  </section>
+
+  <footer class="footer"><span id="connState" class="status-good">● Connected localhost</span><span>Adapter <b id="adapterName">--</b></span><span>Scope <b id="scopeText">--</b></span><span>Refresh <b>2s</b></span><span style="margin-left:auto">WiFi Atlas · authorized audit</span></footer>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let paused = false;
+let lastState = null;
+let spectrumBand = "all";
+let lastLog = "";
+
+function esc(value){
+  return String(value ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function bandLabel(band){
+  switch((band||"").toLowerCase()){
+    case "ghz24": return "2.4 GHz";
+    case "ghz5": return "5 GHz";
+    case "ghz6": return "6 GHz";
+    default: return "unknown";
+  }
+}
+function secClass(sec){
+  const s = String(sec||"").toLowerCase();
+  if (s.includes("transition")) return "transition";
+  if (s.includes("wpa3")) return "wpa3";
+  if (s.includes("wpa2")) return "wpa2";
+  if (s.includes("wep")) return "wep";
+  if (s === "open") return "open";
+  if (s.includes("enterprise")) return "enterprise";
+  return "unknown";
+}
+function secLabel(sec){
+  const s = String(sec||"").toLowerCase();
+  if (s.includes("transition")) return "Transition";
+  if (s.includes("wpa3")) return "WPA3";
+  if (s.includes("wpa2")) return "WPA2";
+  if (s.includes("open")) return "Open";
+  if (s.includes("enterprise")) return "Enterprise";
+  if (s.includes("unknown")) return "Unknown";
+  return String(sec||"—").toUpperCase();
+}
+function fmtTime(unix){
+  if (!unix) return "--";
+  try { return new Date(unix*1000).toLocaleTimeString("es-ES", {hour12:false}); } catch { return "--"; }
+}
+function fmtNumber(n){ return Number(n||0).toLocaleString("en-US"); }
+function signalBars(rssi){
+  const n = rssi == null ? 0 : rssi > -50 ? 4 : rssi > -65 ? 3 : rssi > -78 ? 2 : 1;
+  return '<div class="signal"><div class="sig-bars">' + [1,2,3,4].map(i => '<i class="'+(i<=n?'on':'')+'"></i>').join('') + '</div><span class="rssi">'+(rssi==null?'—':rssi+' dBm')+'</span></div>';
+}
+function isExcluded(ap, excluded){
+  const ssid = String(ap.ssid||"").toLowerCase();
+  const bssid = String(ap.bssid||"").toLowerCase();
+  return (excluded||[]).some(x => {
+    const v = String(x||"").toLowerCase();
+    return v && (v === ssid || v === bssid);
+  });
+}
+function render(state){
+  lastState = state || {};
+  const s = lastState;
+  const round = Number(s.round||0);
+  const phase = String(s.phase||"waiting");
+  $("topRound").textContent = String(round).padStart(2,"0");
+  $("topPhase").textContent = phase;
+  $("lastUpdate").textContent = fmtTime(s.updated_at_unix);
+  $("kpiRound").textContent = String(round).padStart(2,"0");
+  $("roundBars").innerHTML = Array.from({length:8}, (_,i) => '<i class="'+((i < Math.min(8, round))?'on':'')+'"></i>').join("");
+  const networkCount = Number(s.network_count ?? (s.networks||[]).length);
+  const selected = Number(s.selected_count ?? networkCount);
+  $("kpiNetworks").textContent = networkCount;
+  $("kpiNetworksSub").textContent = `${networkCount} seen / ${selected} selected`;
+  $("kpiHashes").textContent = fmtNumber(s.hash_count);
+  $("kpiPmkid").textContent = Number(s.pmkid_captured||0);
+  $("kpiPmkidSub").textContent = `${Number(s.pmkid_failed||0)} failed · ${Number(s.pmkid_no_pmkid||0)} no PMKID`;
+  $("kpiWps").textContent = Number(s.wps_targets||0);
+  $("kpiWpsSub").textContent = `${Number(s.wps_success||0)} success`;
+  $("kpiFrames").textContent = fmtNumber(s.pcap_frames);
+  $("kpiFramesSub").textContent = `${(Number(s.pcap_bytes||0)/1048576).toFixed(1)} MB pcap`;
+  const cracking = s.found && s.found.length ? "FOUND" : s.hashcat_running ? "RUNNING" : "IDLE";
+  $("kpiCrack").textContent = cracking;
+  $("kpiCrackSub").textContent = s.hashcat_wordlist ? `wordlist: ${s.hashcat_wordlist}` : "hashcat status";
+  const excluded = Array.isArray(s.excluded) ? s.excluded : [];
+  $("kpiExcluded").textContent = excluded.length;
+  $("kpiExcludedSub").textContent = excluded.length ? excluded.slice(0,2).join(" · ") : "protected APs";
+
+  $("foundCard").classList.toggle("is-found", Boolean(s.found && s.found.length));
+  if (s.found && s.found.length) {
+    $("foundKicker").textContent = "Hunt complete";
+    $("foundTitle").textContent = "FOUND";
+    $("foundSub").textContent = `${s.found.length} network${s.found.length>1?"s":""} recovered · ${fmtTime(s.updated_at_unix)}`;
+    $("foundOrbit").textContent = "✓";
+    $("foundList").innerHTML = s.found.map(f => '<div class="found-item"><b>'+esc(f.ssid||"(hidden)")+'</b> · '+esc(f.bssid)+'<br>password: <b>'+esc(f.password)+'</b></div>').join("");
+  } else {
+    $("foundKicker").textContent = "Hunt status";
+    $("foundTitle").textContent = phase === "waiting" ? "Waiting for hunt…" : "Searching for a key…";
+    $("foundSub").textContent = "No PSK recovered yet. The loop keeps capturing and cracking.";
+    $("foundOrbit").textContent = "◎";
+    $("foundList").innerHTML = "";
+  }
+  const deauthDone = Number(s.deauth_done||0), deauthTotal = Number(s.deauth_total||0);
+  const pct = deauthTotal > 0 ? Math.min(100, Math.round(deauthDone / deauthTotal * 100)) : (phase === "found" ? 100 : 0);
+  $("progressPct").textContent = pct + "%";
+  $("progressFill").style.width = pct + "%";
+  $("progressLabel").textContent = deauthTotal > 0 ? `${deauthDone} / ${deauthTotal} deauth targets · phase ${phase}` : `phase ${phase}`;
+  $("miniPmkid").textContent = Number(s.pmkid_captured||0);
+  $("miniWps").textContent = Number(s.wps_targets||0);
+  $("miniExcluded").textContent = excluded.length;
+  $("miniHashcat").textContent = s.found && s.found.length ? "found" : s.hashcat_running ? "running" : "idle";
+  $("adapterName").textContent = s.adapter || "--";
+  $("scopeText").textContent = s.scope || "--";
+
+  renderNetworks(s);
+  drawSpectrum(s);
+}
+
+function renderNetworks(s){
+  const search = ($("search").value || "").trim().toLowerCase();
+  const band = $("bandFilter").value || "all";
+  const sec = $("secFilter").value || "all";
+  const excluded = Array.isArray(s.excluded) ? s.excluded : [];
+  const networks = [...(s.networks || [])].sort((a,b) => (b.rssi_dbm ?? -999) - (a.rssi_dbm ?? -999));
+  const filtered = networks.filter(ap => {
+    if (band !== "all" && String(ap.band||"").toLowerCase() !== band) return false;
+    if (sec !== "all" && secClass(ap.security) !== sec) return false;
+    if (search) {
+      const hay = `${ap.ssid||""} ${ap.bssid||""} ${ap.vendor||""}`.toLowerCase();
+      if (!hay.includes(search)) return false;
+    }
+    return true;
+  });
+  $("netCount").textContent = filtered.length + (filtered.length !== networks.length ? "/" + networks.length : "");
+  $("netBody").innerHTML = filtered.length ? filtered.map(ap => {
+    const ex = isExcluded(ap, excluded);
+    const wpsOn = ap.wps && ap.wps.enabled;
+    const ssid = ap.ssid ? esc(ap.ssid) : '<span class="hidden-ssid">&lt;hidden&gt;</span>';
+    const pmf = String(ap.pmf||"unknown").toLowerCase();
+    const vendor = ap.vendor ? esc(ap.vendor) : '<span style="color:var(--dim)">—</span>';
+    return `<tr class="${ex?'excluded':'selected'}">
+      <td><span class="chk ${ex?'':'on'}"></span></td>
+      <td><span class="ssid" title="${esc(ap.ssid||'hidden')}">${ssid}</span>${ex?' <span class="badge unknown">excluded</span>':''}</td>
+      <td class="bssid">${esc(ap.bssid||'')}</td>
+      <td><span class="mono">${ap.channel ?? '—'}</span> <span class="band">${bandLabel(ap.band)}</span></td>
+      <td>${signalBars(ap.rssi_dbm)}</td>
+      <td><span class="badge ${secClass(ap.security)}">${secLabel(ap.security)}</span></td>
+      <td class="pmf-${esc(pmf)}">${esc(pmf)}</td>
+      <td class="${wpsOn?'wps-on':'wps-off'}">${wpsOn?'● On':'○ Off'}</td>
+      <td>${vendor}</td>
+      <td class="obs">${Number(ap.observations||0)} obs</td>
+    </tr>`;
+  }).join("") : '<tr><td colspan="10" style="padding:28px;text-align:center;color:var(--dim)">No networks match the current filter.</td></tr>';
+  const start = filtered.length ? 1 : 0;
+  $("netShowing").textContent = `Showing ${start}–${filtered.length} of ${networks.length}`;
+  $("netSelected").textContent = `${Number(s.selected_count ?? networks.length)} selected for live attacks`;
+}
+
+function updateLog(text){
+  lastLog = text || "";
+  const box = $("logBox");
+  const lines = lastLog.split(/\r?\n/).filter(line => line.length > 0).slice(-160);
+  box.innerHTML = lines.map(line => {
+    let cls = "";
+    const low = line.toLowerCase();
+    if (low.includes("found")) cls = "l-found";
+    else if (low.includes("pmkid") || low.includes("wps") || low.includes("hashcat") || low.includes("round ")) cls = "l-warn";
+    else if (low.includes("error") || low.includes("fail")) cls = "l-err";
+    else if (low.includes("ready") || low.includes("driver") || low.includes("started")) cls = "l-ok";
+    return '<span class="'+cls+'">'+esc(line)+'</span>';
+  }).join("\n") || "Waiting for hunt.log…";
+  if ($("autoScroll").checked) box.scrollTop = box.scrollHeight;
+}
+
+function drawSpectrum(s){
+  const canvas = $("spectrum");
+  const rect = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.max(640, Math.floor(rect.width * dpr));
+  const h = Math.max(180, Math.floor(220 * dpr));
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0,0,w,h);
+  ctx.fillStyle = "#08111f"; ctx.fillRect(0,0,w,h);
+  const padL = 46*dpr, padR = 18*dpr, padT = 16*dpr, padB = 28*dpr;
+  const plotW = w - padL - padR, plotH = h - padT - padB;
+  const yFor = rssi => padT + Math.max(0, Math.min(plotH, ((-30 - rssi) / 70) * plotH));
+  ctx.strokeStyle = "rgba(122,166,214,.14)"; ctx.lineWidth = 1*dpr;
+  ctx.font = `${10*dpr}px ui-monospace, monospace`; ctx.fillStyle = "rgba(128,151,183,.7)";
+  [-40,-60,-80,-100].forEach(v => {
+    const y = yFor(v);
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w-padR, y); ctx.stroke();
+    ctx.fillText(v + " dBm", 4*dpr, y + 3*dpr);
+  });
+  const nets = (s.networks || []).filter(ap => spectrumBand === "all" || String(ap.band||"").toLowerCase() === spectrumBand);
+  if (!nets.length) {
+    ctx.fillStyle = "rgba(128,151,183,.7)"; ctx.font = `${13*dpr}px sans-serif`;
+    ctx.fillText("No networks in this band yet", padL + 20*dpr, padT + plotH/2);
+    return;
+  }
+  const channels = [...new Set(nets.map(ap => Number(ap.channel||0)).filter(c => c > 0))].sort((a,b)=>a-b);
+  const cols = channels.length;
+  const colW = plotW / Math.max(1, cols);
+  channels.forEach((ch, idx) => {
+    const x = padL + colW * idx + colW/2;
+    ctx.strokeStyle = "rgba(122,166,214,.08)";
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, h-padB); ctx.stroke();
+    ctx.fillStyle = "rgba(128,151,183,.65)";
+    ctx.fillText(String(ch), x - 5*dpr, h - 9*dpr);
+  });
+  nets.forEach(ap => {
+    const ch = Number(ap.channel||0);
+    if (!ch) return;
+    const idx = channels.indexOf(ch);
+    if (idx < 0) return;
+    const x = padL + colW * idx + colW/2;
+    const rssi = Number(ap.rssi_dbm ?? -100);
+    const y = yFor(rssi);
+    const band = String(ap.band||"").toLowerCase();
+    let color = band === "ghz5" ? "#b9f23c" : band === "ghz6" ? "#c59cff" : "#25d6ed";
+    if (ap.wps && ap.wps.enabled) color = "#ffb84a";
+    ctx.beginPath();
+    ctx.arc(x + (Math.random()-0.5)*Math.min(12*dpr, colW*0.35), y, 3.2*dpr, 0, Math.PI*2);
+    ctx.fillStyle = color; ctx.globalAlpha = 0.75; ctx.fill(); ctx.globalAlpha = 1;
+    ctx.beginPath(); ctx.arc(x, y, 6*dpr, 0, Math.PI*2);
+    ctx.strokeStyle = color; ctx.globalAlpha = 0.18; ctx.stroke(); ctx.globalAlpha = 1;
+  });
+}
+
+async function refresh(){
+  if (paused) return;
+  try {
+    const [stateRes, logRes] = await Promise.all([
+      fetch("/api/state", {cache:"no-store"}),
+      fetch("/api/log", {cache:"no-store"})
+    ]);
+    const state = await stateRes.json();
+    const log = await logRes.text();
+    render(state);
+    updateLog(log);
+    $("liveDot").className = "dot";
+    $("liveLabel").textContent = "LIVE";
+    $("connState").className = "status-good";
+    $("connState").textContent = "● Connected localhost";
+  } catch (e) {
+    $("liveDot").className = "dot off";
+    $("liveLabel").textContent = "OFFLINE";
+    $("connState").className = "status-alert";
+    $("connState").textContent = "● Disconnected from localhost";
+  }
+}
+$("pauseBtn").addEventListener("click", () => {
+  paused = !paused;
+  $("pauseBtn").textContent = paused ? "Resume" : "Pause";
+  $("liveLabel").textContent = paused ? "PAUSED" : "LIVE";
+  $("liveDot").className = "dot " + (paused ? "warn" : "");
+  if (!paused) refresh();
+});
+document.querySelectorAll(".band-tab").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".band-tab").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    spectrumBand = btn.dataset.band || "all";
+    if (lastState) drawSpectrum(lastState);
+  });
+});
+["search","bandFilter","secFilter"].forEach(id => $(id).addEventListener("input", () => { if (lastState) renderNetworks(lastState); }));
+window.addEventListener("resize", () => { if (lastState) drawSpectrum(lastState); });
+setInterval(refresh, 2000);
+refresh();
+</script>
+</body>
+</html>

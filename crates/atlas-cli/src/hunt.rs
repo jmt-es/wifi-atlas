@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use wifikit::adapter::{AdapterManager, AdapterRole};
 use wifikit::attacks::dos::{DosAttack, DosParams, DosType};
 use wifikit::attacks::pmkid::{filter_eligible_targets, PmkidAttack, PmkidParams};
@@ -37,6 +37,78 @@ pub struct HuntOptions {
     pub skip_deauth: bool,
     pub wordlists: Vec<PathBuf>,
     pub include_hashes: Vec<PathBuf>,
+}
+
+#[derive(Default)]
+struct HuntStatus {
+    round: u64,
+    phase: String,
+    aps: Vec<WkAp>,
+    selected: usize,
+    hash_count: usize,
+    pcap_frames: u64,
+    pcap_bytes: u64,
+    pmkid_captured: u32,
+    pmkid_failed: u32,
+    pmkid_no_pmkid: u32,
+    wps_targets: usize,
+    wps_success: u32,
+    deauth_done: usize,
+    deauth_total: usize,
+    hashcat_wordlist: Option<String>,
+    hashcat_running: bool,
+    found: Vec<(String, String, String)>,
+}
+
+fn write_state(
+    output: &Path,
+    scope: &str,
+    adapter: &str,
+    excluded: &[String],
+    status: &HuntStatus,
+) {
+    let networks: Vec<_> = status.aps.iter().map(crate::auto::map_ap).collect();
+    let found: Vec<_> = status
+        .found
+        .iter()
+        .map(|(ssid, bssid, password)| {
+            serde_json::json!({"ssid": ssid, "bssid": bssid, "password": password})
+        })
+        .collect();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+    let value = serde_json::json!({
+        "updated_at_unix": now,
+        "scope": scope,
+        "adapter": adapter,
+        "excluded": excluded,
+        "round": status.round,
+        "phase": status.phase,
+        "networks": networks,
+        "network_count": status.aps.len(),
+        "selected_count": status.selected,
+        "hash_count": status.hash_count,
+        "pcap_frames": status.pcap_frames,
+        "pcap_bytes": status.pcap_bytes,
+        "pmkid_captured": status.pmkid_captured,
+        "pmkid_failed": status.pmkid_failed,
+        "pmkid_no_pmkid": status.pmkid_no_pmkid,
+        "wps_targets": status.wps_targets,
+        "wps_success": status.wps_success,
+        "deauth_done": status.deauth_done,
+        "deauth_total": status.deauth_total,
+        "hashcat_wordlist": status.hashcat_wordlist,
+        "hashcat_running": status.hashcat_running,
+        "found": found,
+    });
+    if let Ok(text) = serde_json::to_string(&value) {
+        let tmp = output.join("state.json.tmp");
+        if fs::write(&tmp, text).is_ok() {
+            let _ = fs::rename(&tmp, output.join("state.json"));
+        }
+    }
 }
 
 fn matches_target(ap: &WkAp, target: &str) -> bool {
@@ -251,27 +323,51 @@ pub fn run(opts: HuntOptions) -> Result<(), Box<dyn Error>> {
     let mut round: u64 = 0;
     let mut found: Option<Vec<(String, String, String)>> = None;
     let mut hashcat_job: Option<Child> = None;
+    let adapter_name = chosen.name.to_string();
+    let mut status = HuntStatus {
+        hash_count: all_hash_lines.len(),
+        ..HuntStatus::default()
+    };
 
     while opts.max_rounds == 0 || round < opts.max_rounds {
         round += 1;
+        status.round = round;
         println!("\n===== HUNT ROUND {round} =====");
         if let Some(child) = hashcat_job.as_mut() {
             match child.try_wait() {
-                Ok(Some(status)) => {
-                    println!("Async hashcat finished: {status}");
+                Ok(Some(exit_status)) => {
+                    println!("Async hashcat finished: {exit_status}");
                     hashcat_job = None;
+                    status.hashcat_running = false;
                     let matches = shown_matches(&hash_file, &potfile);
                     if !matches.is_empty() {
                         write_found(&opts.output, &matches)?;
+                        status.found = matches.clone();
+                        status.phase = "found".to_string();
+                        write_state(
+                            &opts.output,
+                            &opts.scope,
+                            &adapter_name,
+                            &opts.exclude,
+                            &status,
+                        );
                         found = Some(matches);
                         append_log(&log_path, &format!("round {round} FOUND"));
                         break;
                     }
+                    write_state(
+                        &opts.output,
+                        &opts.scope,
+                        &adapter_name,
+                        &opts.exclude,
+                        &status,
+                    );
                 }
                 Ok(None) => println!("Async hashcat still running; continuing live attacks"),
                 Err(error) => {
                     println!("Async hashcat wait error: {error}");
                     hashcat_job = None;
+                    status.hashcat_running = false;
                 }
             }
         }
@@ -300,6 +396,31 @@ pub fn run(opts: HuntOptions) -> Result<(), Box<dyn Error>> {
             selected_aps.len(),
             opts.exclude.len(),
             store.frame_count()
+        );
+        status.aps = aps.clone();
+        status.selected = selected_aps.len();
+        status.hash_count = all_hash_lines.len();
+        status.pcap_frames = gate.stats().pcap_frames_written;
+        status.pcap_bytes = gate.stats().pcap_bytes_written;
+        status.phase = "pmkid".to_string();
+        status.deauth_done = 0;
+        status.deauth_total = selected_aps.len();
+        status.hashcat_running = hashcat_job.is_some();
+        write_state(
+            &opts.output,
+            &opts.scope,
+            &adapter_name,
+            &opts.exclude,
+            &status,
+        );
+        append_log(
+            &log_path,
+            &format!(
+                "round {round}: networks={} selected={} hashes={}",
+                aps.len(),
+                selected_aps.len(),
+                all_hash_lines.len()
+            ),
         );
 
         // Generate router-specific / public default-key candidates for every visible AP.
@@ -353,6 +474,26 @@ pub fn run(opts: HuntOptions) -> Result<(), Box<dyn Error>> {
                     "PMKID captured={} failed={} no_pmkid={}",
                     info.pmkids_captured, info.pmkids_failed, info.aps_no_pmkid
                 );
+                status.pmkid_captured = info.pmkids_captured;
+                status.pmkid_failed = info.pmkids_failed;
+                status.pmkid_no_pmkid = info.aps_no_pmkid;
+                status.phase = "wps".to_string();
+                status.pcap_frames = gate.stats().pcap_frames_written;
+                status.pcap_bytes = gate.stats().pcap_bytes_written;
+                write_state(
+                    &opts.output,
+                    &opts.scope,
+                    &adapter_name,
+                    &opts.exclude,
+                    &status,
+                );
+                append_log(
+                    &log_path,
+                    &format!(
+                        "round {round}: PMKID captured={} failed={} no_pmkid={}",
+                        info.pmkids_captured, info.pmkids_failed, info.aps_no_pmkid
+                    ),
+                );
                 for result in &info.results {
                     if let Some(pmkid) = result.pmkid {
                         all_hash_lines.insert(format_hc22000_pmkid(
@@ -363,6 +504,7 @@ pub fn run(opts: HuntOptions) -> Result<(), Box<dyn Error>> {
                         ));
                     }
                 }
+                status.hash_count = all_hash_lines.len();
                 shared.unlock_channel();
             }
         }
@@ -375,6 +517,15 @@ pub fn run(opts: HuntOptions) -> Result<(), Box<dyn Error>> {
             };
             let targets = filter_wps_targets(&selected_aps, -95);
             println!("WPS targets: {}", targets.len());
+            status.wps_targets = targets.len();
+            status.phase = "wps".to_string();
+            write_state(
+                &opts.output,
+                &opts.scope,
+                &adapter_name,
+                &opts.exclude,
+                &status,
+            );
             if !targets.is_empty() {
                 let attack = WpsAttack::new(params);
                 attack.start(shared.clone(), targets);
@@ -398,6 +549,24 @@ pub fn run(opts: HuntOptions) -> Result<(), Box<dyn Error>> {
                     info.pin_found.is_some(),
                     info.psk_found.is_some()
                 );
+                status.wps_success = info.success_count;
+                status.phase = "deauth".to_string();
+                status.pcap_frames = gate.stats().pcap_frames_written;
+                status.pcap_bytes = gate.stats().pcap_bytes_written;
+                write_state(
+                    &opts.output,
+                    &opts.scope,
+                    &adapter_name,
+                    &opts.exclude,
+                    &status,
+                );
+                append_log(
+                    &log_path,
+                    &format!(
+                        "round {round}: WPS targets={} success={}",
+                        status.wps_targets, info.success_count
+                    ),
+                );
                 if let Some(psk) = &info.psk_found {
                     found = Some(vec![(
                         info.ssid.clone(),
@@ -405,6 +574,15 @@ pub fn run(opts: HuntOptions) -> Result<(), Box<dyn Error>> {
                         psk.clone(),
                     )]);
                     write_found(&opts.output, found.as_ref().unwrap())?;
+                    status.found = found.clone().unwrap_or_default();
+                    status.phase = "found".to_string();
+                    write_state(
+                        &opts.output,
+                        &opts.scope,
+                        &adapter_name,
+                        &opts.exclude,
+                        &status,
+                    );
                     break;
                 }
                 shared.unlock_channel();
@@ -413,6 +591,16 @@ pub fn run(opts: HuntOptions) -> Result<(), Box<dyn Error>> {
 
         if !opts.skip_deauth {
             println!("Deauth sweep over {} selected APs", selected_aps.len());
+            status.phase = "deauth".to_string();
+            status.deauth_total = selected_aps.len();
+            status.deauth_done = 0;
+            write_state(
+                &opts.output,
+                &opts.scope,
+                &adapter_name,
+                &opts.exclude,
+                &status,
+            );
             for target in &selected_aps {
                 let params = DosParams {
                     attack_type: DosType::DeauthFlood,
@@ -436,6 +624,16 @@ pub fn run(opts: HuntOptions) -> Result<(), Box<dyn Error>> {
                 if info.frames_sent > 0 {
                     println!("  deauth {} frames_sent={}", target.ssid, info.frames_sent);
                 }
+                status.deauth_done += 1;
+                status.pcap_frames = gate.stats().pcap_frames_written;
+                status.pcap_bytes = gate.stats().pcap_bytes_written;
+                write_state(
+                    &opts.output,
+                    &opts.scope,
+                    &adapter_name,
+                    &opts.exclude,
+                    &status,
+                );
                 shared.unlock_channel();
             }
         }
@@ -443,6 +641,18 @@ pub fn run(opts: HuntOptions) -> Result<(), Box<dyn Error>> {
         collect_hash_lines(&store, &mut all_hash_lines, &mut HashSet::new());
         let mut sorted_hashes: Vec<String> = all_hash_lines.iter().cloned().collect();
         sorted_hashes.sort();
+        status.phase = "cracking".to_string();
+        status.deauth_done = status.deauth_total;
+        status.hash_count = sorted_hashes.len();
+        status.pcap_frames = gate.stats().pcap_frames_written;
+        status.pcap_bytes = gate.stats().pcap_bytes_written;
+        write_state(
+            &opts.output,
+            &opts.scope,
+            &adapter_name,
+            &opts.exclude,
+            &status,
+        );
         if !sorted_hashes.is_empty() {
             fs::write(&hash_file, format!("{}\n", sorted_hashes.join("\n")))?;
             println!(
@@ -452,7 +662,16 @@ pub fn run(opts: HuntOptions) -> Result<(), Box<dyn Error>> {
             let matches = run_candidates(&opts.output, &hash_file, &candidates_file, &potfile);
             if !matches.is_empty() {
                 write_found(&opts.output, &matches)?;
-                found = Some(matches);
+                found = Some(matches.clone());
+                status.found = matches;
+                status.phase = "found".to_string();
+                write_state(
+                    &opts.output,
+                    &opts.scope,
+                    &adapter_name,
+                    &opts.exclude,
+                    &status,
+                );
                 append_log(&log_path, &format!("round {round} FOUND"));
                 break;
             }
@@ -460,6 +679,24 @@ pub fn run(opts: HuntOptions) -> Result<(), Box<dyn Error>> {
                 let wordlist = &opts.wordlists[(round as usize - 1) % opts.wordlists.len()];
                 println!("Starting async hashcat wordlist: {}", wordlist.display());
                 hashcat_job = spawn_wordlist_hashcat(&opts.output, &hash_file, wordlist, &potfile);
+                status.hashcat_running = hashcat_job.is_some();
+                status.hashcat_wordlist = Some(
+                    wordlist
+                        .file_name()
+                        .map(|name| name.to_string_lossy().to_string())
+                        .unwrap_or_default(),
+                );
+                write_state(
+                    &opts.output,
+                    &opts.scope,
+                    &adapter_name,
+                    &opts.exclude,
+                    &status,
+                );
+                append_log(
+                    &log_path,
+                    &format!("round {round}: hashcat started {}", wordlist.display()),
+                );
             }
         }
         append_log(
@@ -477,6 +714,19 @@ pub fn run(opts: HuntOptions) -> Result<(), Box<dyn Error>> {
         let _ = child.kill();
         let _ = child.wait();
     }
+    status.hashcat_running = false;
+    if found.is_none() {
+        status.phase = "stopped".to_string();
+    }
+    status.pcap_frames = gate.stats().pcap_frames_written;
+    status.pcap_bytes = gate.stats().pcap_bytes_written;
+    write_state(
+        &opts.output,
+        &opts.scope,
+        &adapter_name,
+        &opts.exclude,
+        &status,
+    );
     scanner.stop();
     let _ = scanner_thread.join();
     manager.release_all();

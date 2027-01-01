@@ -16,6 +16,7 @@ Read the full mission in [`MISSION.md`](MISSION.md).
 - [x] Native USB RTL8812BU/T3U monitor mode + live scan/capture on macOS (vendored wifikit driver, no VM)
 - [x] `atlas auto`: scan + pcap capture + PMKID + WPS + deauth + export + report in one command
 - [x] `atlas hunt`: persistent directed-attack goal loop with router default-key generation, rotating hashcat wordlists and `FOUND.txt`
+- [x] `atlas web`: localhost live dashboard (KPI cards, network table, activity log, channel spectrum, found banner)
 - [x] Public router default-key candidates (Comtrend, ZyXEL, Wlan2/6, Arcadyan, D-Link, TP-Link, Tecom, Huawei, ONO)
 - [x] Cross-platform CI workflow and local test loop
 - [x] Blood 0.0.28 installed and a first language-efficiency benchmark track
@@ -68,6 +69,7 @@ Rust is the production language. Blood 0.0.28 is installed as a benchmark candid
 - [`docs/VALIDATION.md`](docs/VALIDATION.md) — real-capture validation and PSK check
 - [`docs/AUTO-VALIDATION.md`](docs/AUTO-VALIDATION.md) — live T3U auto run
 - [`docs/HUNT.md`](docs/HUNT.md) — persistent goal loop
+- [`docs/UI-DASHBOARD.md`](docs/UI-DASHBOARD.md) — localhost live dashboard (`atlas web`) and Codex mockup
 - [`docs/ROUTER-DEFAULTS.md`](docs/ROUTER-DEFAULTS.md) — public Spanish/world router default-key algorithms
 - [`bench/CAPTURE-COMPARISON.md`](bench/CAPTURE-COMPARISON.md) — offline capture speed/memory vs tshark and hcxpcapngtool
 - [`docs/LANGUAGE-EVALUATION.md`](docs/LANGUAGE-EVALUATION.md) — Rust vs Blood benchmark plan

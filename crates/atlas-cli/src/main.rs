@@ -1,5 +1,6 @@
 mod auto;
 mod hunt;
+mod web;
 
 use atlas_core::{
     build_report, parse_gga, scan_capture, Authorization, AuthorizationBasis, AUTHORIZED_USE_BANNER,
@@ -35,6 +36,8 @@ enum Commands {
     Auto(AutoArgs),
     /// Persistent directed attack loop until a PSK is recovered (default: until success)
     Hunt(HuntArgs),
+    /// Serve the localhost visual dashboard for a live hunt directory
+    Web(WebArgs),
 }
 
 #[derive(Args, Debug)]
@@ -167,6 +170,22 @@ struct HuntArgs {
     include_hashes: Vec<PathBuf>,
 }
 
+#[derive(Args, Debug)]
+struct WebArgs {
+    /// Hunt output directory containing state.json, hunt.log and FOUND.txt
+    #[arg(long, default_value = "runs/hunt")]
+    dir: PathBuf,
+    /// Local bind host (use 127.0.0.1 to keep it local)
+    #[arg(long, default_value = "127.0.0.1")]
+    host: String,
+    /// Local port
+    #[arg(long, default_value_t = 8787)]
+    port: u16,
+    /// Open the dashboard in the default browser
+    #[arg(long)]
+    open: bool,
+}
+
 fn main() {
     let cli = Cli::parse();
     println!("{AUTHORIZED_USE_BANNER}");
@@ -210,6 +229,12 @@ fn run(cli: Cli) -> Result<(), Box<dyn Error>> {
         Commands::ParsePcap(args) => run_parse_pcap(args),
         Commands::Auto(args) => run_auto(args),
         Commands::Hunt(args) => run_hunt(args),
+        Commands::Web(args) => web::run(web::WebOptions {
+            dir: args.dir,
+            host: args.host,
+            port: args.port,
+            open: args.open,
+        }),
     }
 }
 
