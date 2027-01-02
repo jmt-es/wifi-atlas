@@ -80,7 +80,7 @@ pub struct Station {
 }
 
 impl Station {
-    pub(crate) fn new(mac: MacAddress, now: Instant) -> Self {
+    pub fn new(mac: MacAddress, now: Instant) -> Self {
         let bytes = mac.as_bytes();
         let is_randomized = bytes[0] & 0x02 != 0; // locally administered bit
         Self {

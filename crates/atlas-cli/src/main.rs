@@ -36,6 +36,8 @@ enum Commands {
     Auto(AutoArgs),
     /// Persistent directed attack loop until a PSK is recovered (default: until success)
     Hunt(HuntArgs),
+    /// Unattended automatic strategy loop (all vectors, lockout-aware, until success)
+    Unattended(HuntArgs),
     /// Serve the localhost visual dashboard for a live hunt directory
     Web(WebArgs),
 }
@@ -138,9 +140,18 @@ struct HuntArgs {
     /// Dwell time in ms per channel
     #[arg(long, default_value_t = 250)]
     dwell_ms: u64,
+    /// Optional comma-separated scan channel list (e.g. 1,6,11,36,100)
+    #[arg(long)]
+    channels: Option<String>,
     /// Restrict attacks to this SSID or BSSID (all visible if omitted)
     #[arg(long)]
     target: Option<String>,
+    /// Optional channel for a blind BSSID target that is not currently beaconing
+    #[arg(long)]
+    target_channel: Option<u8>,
+    /// Optional SSID for a blind BSSID target
+    #[arg(long)]
+    target_ssid: Option<String>,
     /// Exclude an SSID or BSSID from all attacks (repeatable; e.g. your own AP)
     #[arg(long = "exclude")]
     exclude: Vec<String>,
@@ -153,9 +164,39 @@ struct HuntArgs {
     /// Timeout per WPS phase in seconds
     #[arg(long, default_value_t = 35)]
     wps_timeout_secs: u64,
+    /// WPS attack mode: auto, pixie, brute, computed, null
+    #[arg(long, default_value = "auto")]
+    wps_mode: String,
+    /// Test one explicit WPS PIN end-to-end
+    #[arg(long)]
+    wps_pin: Option<String>,
+    /// Max PIN attempts for WPS brute force (0 = all 11000)
+    #[arg(long, default_value_t = 0)]
+    wps_max_attempts: u32,
+    /// Starting PIN for WPS brute force resume
+    #[arg(long)]
+    wps_start_pin: Option<String>,
+    /// Delay between PIN attempts in milliseconds
+    #[arg(long, default_value_t = 1500)]
+    wps_attempt_delay_ms: u64,
+    /// Lockout wait duration in seconds
+    #[arg(long, default_value_t = 60)]
+    wps_lockout_secs: u64,
+    /// Rotate source MAC address between PIN attempts
+    #[arg(long)]
+    wps_rotate_mac: bool,
+    /// Per-message EAP timeout in milliseconds during WPS exchanges
+    #[arg(long, default_value_t = 1500)]
+    wps_eap_timeout_ms: u64,
     /// Duration of each per-target deauth burst in seconds
     #[arg(long, default_value_t = 1)]
     deauth_seconds: u64,
+    /// Wait after deauth bursts so clients can reconnect and produce handshakes
+    #[arg(long, default_value_t = 3)]
+    deauth_settle_secs: u64,
+    /// Targeted deauth mapping `BSSID=CLIENT` (repeatable)
+    #[arg(long = "deauth-client")]
+    deauth_clients: Vec<String>,
     #[arg(long)]
     skip_pmkid: bool,
     #[arg(long)]
@@ -171,6 +212,12 @@ struct HuntArgs {
     /// Public SSID/PSK list file(s), one `ssid<tab|,|;|>|key` per line (repeatable)
     #[arg(long = "ssid-key-file")]
     ssid_key_files: Vec<PathBuf>,
+    /// Hashcat mask(s) for async cracking (repeatable; unattended mode adds defaults)
+    #[arg(long = "mask")]
+    masks: Vec<String>,
+    /// Enable unattended automatic strategy mode (also available as `atlas unattended`)
+    #[arg(long)]
+    unattended: bool,
 }
 
 #[derive(Args, Debug)]
@@ -231,7 +278,11 @@ fn run(cli: Cli) -> Result<(), Box<dyn Error>> {
         }
         Commands::ParsePcap(args) => run_parse_pcap(args),
         Commands::Auto(args) => run_auto(args),
-        Commands::Hunt(args) => run_hunt(args),
+        Commands::Hunt(args) => {
+            let unattended = args.unattended;
+            run_hunt(args, unattended)
+        }
+        Commands::Unattended(args) => run_hunt(args, true),
         Commands::Web(args) => web::run(web::WebOptions {
             dir: args.dir,
             host: args.host,
@@ -241,7 +292,8 @@ fn run(cli: Cli) -> Result<(), Box<dyn Error>> {
     }
 }
 
-fn run_hunt(args: HuntArgs) -> Result<(), Box<dyn Error>> {
+fn run_hunt(args: HuntArgs, unattended: bool) -> Result<(), Box<dyn Error>> {
+    let wps_timeout_secs = if unattended { args.wps_timeout_secs.max(90) } else { args.wps_timeout_secs };
     hunt::run(hunt::HuntOptions {
         authorized: args.authorized,
         scope: args.scope,
@@ -249,18 +301,33 @@ fn run_hunt(args: HuntArgs) -> Result<(), Box<dyn Error>> {
         output: args.output,
         scan_seconds: args.scan_seconds,
         dwell_ms: args.dwell_ms,
+        channels: args.channels,
         target: args.target,
+        target_channel: args.target_channel,
+        target_ssid: args.target_ssid,
         exclude: args.exclude,
         max_rounds: args.max_rounds,
         pmkid_timeout_secs: args.pmkid_timeout_secs,
-        wps_timeout_secs: args.wps_timeout_secs,
+        wps_timeout_secs,
+        wps_mode: args.wps_mode,
+        wps_pin: args.wps_pin,
+        wps_max_attempts: args.wps_max_attempts,
+        wps_start_pin: args.wps_start_pin,
+        wps_attempt_delay_ms: args.wps_attempt_delay_ms,
+        wps_lockout_secs: args.wps_lockout_secs,
+        wps_rotate_mac: args.wps_rotate_mac,
+        wps_eap_timeout_ms: args.wps_eap_timeout_ms,
         deauth_seconds: args.deauth_seconds,
+        deauth_settle_secs: args.deauth_settle_secs,
+        deauth_clients: args.deauth_clients,
         skip_pmkid: args.skip_pmkid,
         skip_wps: args.skip_wps,
         skip_deauth: args.skip_deauth,
         wordlists: args.wordlists,
         include_hashes: args.include_hashes,
         ssid_key_files: args.ssid_key_files,
+        masks: args.masks,
+        unattended,
     })
 }
 

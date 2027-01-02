@@ -24,3 +24,23 @@ Each round:
 7. Stops and writes `FOUND.txt` as soon as any PSK is recovered; otherwise repeats indefinitely while preserving the pcap and hash set.
 
 Safety: requires `--authorized` and embeds the declared scope in the log/report. Active attacks only against networks in the declared authorized scope.
+
+## Unattended mode (`atlas unattended`)
+
+`atlas unattended` (equivalent to `atlas hunt --unattended`) is the deterministic, no-agent loop:
+
+```sh
+atlas unattended --authorized --scope "my visible authorized networks" \
+  --exclude MOVISTAR_32F3 --output runs/unattended
+```
+
+It automatically:
+
+- scans 2.4/5 GHz and keeps per-AP WPS cooldowns;
+- runs the WPS chain `Enrollee offline PIN → Pixie Dust → Computed PINs → Null PIN`;
+- classifies `M2D` replies: setup-locked APs and PBC-only APs (`config_methods` without Label/Display/Keypad) are cooled down instead of hammered;
+- runs PMKID capture, deauth/handshake capture, and collects hc22000 hashes;
+- generates router default-key candidates, auto-loads public datasets from `~/.atlas/data` and `data/ssid-keys*.tsv`, and queues wordlists + masks for async hashcat cracking;
+- writes `FOUND.txt` on a recovered PSK and keeps `state.json` live for `atlas web`.
+
+An AI-driven mode can sit on top by deciding whether to launch `atlas unattended`, inspecting `state.json`, and tuning targets, but it is not required for unattended operation.

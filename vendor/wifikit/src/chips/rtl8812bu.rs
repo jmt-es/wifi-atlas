@@ -776,17 +776,10 @@ impl Rtl8812bu {
     }
 
     fn power_on(&self) -> Result<()> {
-        // Check if already powered on — if so, do full power cycle
-        let cr = self.read32(REG_CR)?;
-        if cr != 0xEAEAEAEA {
-            self.power_off()?;
-            let cr = self.read32(REG_CR)?;
-            if cr != 0xEAEAEAEA {
-                // Error safe to ignore: USB reset is last-resort recovery, failure means device is unresponsive
-                let _ = self.handle.reset();
-                thread::sleep(POWER_ON_USB_RESET_SETTLE);
-            }
-        }
+        // Always force a full power cycle + USB reset so warm state left by another driver cannot break TX.
+        let _ = self.power_off();
+        let _ = self.handle.reset();
+        thread::sleep(POWER_ON_USB_RESET_SETTLE);
 
         // ── Phase 1: CARDDIS → CARDEMU (USB-specific) ──
         self.write8_mask(0x004A, 1 << 0, 0)?;
